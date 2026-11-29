@@ -4,8 +4,8 @@ spring:
 
   servlet:
     multipart:
-      max-file-size: 12MB
-      max-request-size: 12MB
+      max-file-size: 80MB
+      max-request-size: 80MB
 
   datasource:
     url: jdbc:postgresql://${DATABASE_NAME}:${DATABASE_PORT}/${DATABASE_DB}
@@ -54,6 +54,7 @@ app:
   file:
     path: file
     max-size-bytes: 10485760
+    career-video-max-bytes: 83886080
 
   registration:
     rate-limit-per-ip-per-hour: 10

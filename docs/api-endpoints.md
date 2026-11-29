@@ -35,6 +35,8 @@
 | Метод | Путь | Кто |
 |-------|------|-----|
 | GET | `/student/me` | S |
+| GET | `/student/career-video` | S, кусок mp4; нет файла и чужая роль — 404 |
+| POST | `/admin/career-video` | A, multipart `file`, video/mp4, заменяет ролик |
 | PATCH | `/student/me` | S |
 | GET | `/student/{id}` | S, R, A |
 | POST | `/student/cardsFilter` | S, R, A |

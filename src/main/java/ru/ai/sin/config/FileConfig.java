@@ -18,6 +18,10 @@ public class FileConfig {
     @Value("${app.file.max-size-bytes:5242880}")
     private long maxUploadSizeBytes;
 
+    @Getter
+    @Value("${app.file.career-video-max-bytes:83886080}")
+    private long careerVideoMaxBytes;
+
     public Path getFilePath() {
         if (maxUploadSizeBytes <= 0) {
             throw new IllegalStateException("app.file.max-size-bytes must be > 0");
