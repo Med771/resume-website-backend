@@ -96,8 +96,10 @@
 
 | Метод | Путь | Кто |
 |-------|------|-----|
-| POST | `/recruitment-requests` | R со статусом `APPROVED`, A |
-| POST | `/recruitment-requests/filter` | S с одобренной анкетой видит открытые в окне публикации; R — только свои; A — все |
+| POST | `/recruitment-requests` | R со статусом `APPROVED`, A; сразу `OPEN` |
+| POST | `/recruitment-requests/drafts` | R со статусом `APPROVED`, A; неполный `DRAFT` |
+| POST | `/recruitment-requests/{id}/publish` | владелец и A, только из `DRAFT` |
+| POST | `/recruitment-requests/filter` | S с одобренной анкетой видит открытые в окне публикации; R — только свои, включая черновики; A — все |
 | GET | `/recruitment-requests/{id}` | S, R, A по тем же правилам |
 | PUT | `/recruitment-requests/{id}` | владелец и A, не из архива |
 | POST | `/recruitment-requests/{id}/close` | владелец и A |

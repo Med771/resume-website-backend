@@ -5,9 +5,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import ru.ai.sin.exception.models.BadRequestException;
 import ru.ai.sin.exception.models.ConflictException;
 import ru.ai.sin.exception.models.ForbiddenException;
 import ru.ai.sin.exception.models.NotFoundException;
+import ru.ai.sin.logic.recruitment.dto.RecruitmentRequestDTO;
+import ru.ai.sin.logic.recruitment.dto.SaveRecruitmentDraftReq;
+import ru.ai.sin.logic.skill.SkillRepo;
 import ru.ai.sin.logic.city.CityRepo;
 import ru.ai.sin.logic.recruiter.RecruiterEnt;
 import ru.ai.sin.logic.recruiter.RecruiterRepo;
@@ -43,11 +47,15 @@ class RecruitmentRequestServiceTest {
     @Mock
     private RecruitmentRequestCityRepo cityLinkRepo;
     @Mock
+    private RecruitmentRequestSkillRepo skillLinkRepo;
+    @Mock
     private RecruitmentResponseRepo responseRepo;
     @Mock
     private SpecialityRepo specialityRepo;
     @Mock
     private CityRepo cityRepo;
+    @Mock
+    private SkillRepo skillRepo;
     @Mock
     private RecruiterRepo recruiterRepo;
     @Mock
@@ -68,8 +76,8 @@ class RecruitmentRequestServiceTest {
     @BeforeEach
     void setUp() {
         service = new RecruitmentRequestService(
-                requestRepo, specialityLinkRepo, cityLinkRepo, responseRepo,
-                specialityRepo, cityRepo, recruiterRepo, studentRepo, userTools, profileVersions);
+                requestRepo, specialityLinkRepo, cityLinkRepo, skillLinkRepo, responseRepo,
+                specialityRepo, cityRepo, skillRepo, recruiterRepo, studentRepo, userTools, profileVersions);
     }
 
     @Test
@@ -79,6 +87,86 @@ class RecruitmentRequestServiceTest {
         assertThatThrownBy(() -> service.create(sampleReq()))
                 .isInstanceOf(ForbiddenException.class);
         verify(requestRepo, never()).save(any());
+    }
+
+    @Test
+    void saveDraft_withoutTasks_persistsDraft() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        when(requestRepo.save(any())).thenAnswer(invocation -> {
+            RecruitmentRequestEnt saved = invocation.getArgument(0);
+            saved.setId(requestId);
+            return saved;
+        });
+
+        RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+
+        assertThat(dto.status()).isEqualTo(RecruitmentRequestStatus.DRAFT);
+        assertThat(dto.tasks()).isNull();
+        assertThat(dto.paid()).isFalse();
+    }
+
+    @Test
+    void getById_draft_notFoundForStudent() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(student(AccountStatus.APPROVED)));
+        RecruitmentRequestEnt request = openRequest();
+        request.setStatus(RecruitmentRequestStatus.DRAFT);
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(request));
+        when(profileVersions.hasPublishedVersion(studentId)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.getById(requestId))
+                .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    void publish_withoutSpecialities_badRequest() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        RecruitmentRequestEnt request = openRequest();
+        request.setStatus(RecruitmentRequestStatus.DRAFT);
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(request));
+
+        assertThatThrownBy(() -> service.publish(requestId))
+                .isInstanceOf(BadRequestException.class);
+        verify(requestRepo, never()).save(any());
+    }
+
+    @Test
+    void publish_setsPublishedFromWhenMissing() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        RecruitmentRequestEnt request = openRequest();
+        request.setStatus(RecruitmentRequestStatus.DRAFT);
+        request.setPublishedFrom(null);
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(request));
+        RecruitmentRequestSpecialityEnt speciality = new RecruitmentRequestSpecialityEnt();
+        speciality.setSpecialityId(1L);
+        RecruitmentRequestCityEnt city = new RecruitmentRequestCityEnt();
+        city.setCityId(1L);
+        when(specialityLinkRepo.findByRecruitmentRequestId(requestId)).thenReturn(java.util.List.of(speciality));
+        when(cityLinkRepo.findByRecruitmentRequestId(requestId)).thenReturn(java.util.List.of(city));
+        when(requestRepo.save(request)).thenReturn(request);
+
+        RecruitmentRequestDTO dto = service.publish(requestId);
+
+        assertThat(dto.status()).isEqualTo(RecruitmentRequestStatus.OPEN);
+        assertThat(dto.publishedFrom()).isNotNull();
+        assertThat(dto.publishedTo()).isNull();
+    }
+
+    @Test
+    void saveDraft_paidFalse_clearsSalary() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        when(requestRepo.save(any())).thenAnswer(invocation -> {
+            RecruitmentRequestEnt saved = invocation.getArgument(0);
+            saved.setId(requestId);
+            return saved;
+        });
+
+        RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                false, 100000, null, null, null));
+
+        assertThat(dto.paid()).isFalse();
+        assertThat(dto.salary()).isNull();
     }
 
     @Test
@@ -209,6 +297,6 @@ class RecruitmentRequestServiceTest {
     private ru.ai.sin.logic.recruitment.dto.UpsertRecruitmentRequestReq sampleReq() {
         return new ru.ai.sin.logic.recruitment.dto.UpsertRecruitmentRequestReq(
                 "задачи", "требования", "условия", 2, null, null, null, null, null, null,
-                java.util.List.of(1L), java.util.List.of(1L), null);
+                java.util.List.of(1L), java.util.List.of(1L), null, null, null, null, null, null, null);
     }
 }

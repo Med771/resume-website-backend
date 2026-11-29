@@ -14,9 +14,15 @@ import org.hibernate.annotations.UuidGenerator;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import ru.ai.sin.models.embeddables.TimeStamped;
 import ru.ai.sin.models.enums.CooperationFormat;
+import ru.ai.sin.models.enums.RecruitmentEngagement;
+import ru.ai.sin.models.enums.RecruitmentPaperwork;
 import ru.ai.sin.models.enums.RecruitmentRequestStatus;
+import ru.ai.sin.models.enums.RecruitmentWeeklyLoad;
 import ru.ai.sin.models.enums.convertor.CooperationFormatConverter;
+import ru.ai.sin.models.enums.convertor.RecruitmentEngagementConverter;
+import ru.ai.sin.models.enums.convertor.RecruitmentPaperworkConverter;
 import ru.ai.sin.models.enums.convertor.RecruitmentRequestStatusConverter;
+import ru.ai.sin.models.enums.convertor.RecruitmentWeeklyLoadConverter;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
@@ -39,17 +45,17 @@ public class RecruitmentRequestEnt {
     @Column(name = "company_name")
     private String companyName;
 
-    @Column(nullable = false, columnDefinition = "TEXT")
+    @Column(columnDefinition = "TEXT")
     private String tasks;
 
-    @Column(name = "qualification_requirements", nullable = false, columnDefinition = "TEXT")
+    @Column(name = "qualification_requirements", columnDefinition = "TEXT")
     private String qualificationRequirements;
 
-    @Column(name = "work_conditions", nullable = false, columnDefinition = "TEXT")
+    @Column(name = "work_conditions", columnDefinition = "TEXT")
     private String workConditions;
 
-    @Column(name = "student_count", nullable = false)
-    private int studentCount;
+    @Column(name = "student_count")
+    private Integer studentCount;
 
     @Convert(converter = CooperationFormatConverter.class)
     @Column(name = "cooperation_format", length = 32)
@@ -69,6 +75,23 @@ public class RecruitmentRequestEnt {
 
     @Column(name = "published_to")
     private LocalDateTime publishedTo;
+
+    @Column(nullable = false)
+    private boolean paid = false;
+
+    private Integer salary;
+
+    @Convert(converter = RecruitmentPaperworkConverter.class)
+    @Column(length = 32)
+    private RecruitmentPaperwork paperwork;
+
+    @Convert(converter = RecruitmentEngagementConverter.class)
+    @Column(length = 32)
+    private RecruitmentEngagement engagement;
+
+    @Convert(converter = RecruitmentWeeklyLoadConverter.class)
+    @Column(name = "weekly_load", length = 32)
+    private RecruitmentWeeklyLoad weeklyLoad;
 
     @Convert(converter = RecruitmentRequestStatusConverter.class)
     @Column(nullable = false, length = 32)
