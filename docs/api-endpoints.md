@@ -15,7 +15,8 @@
 | POST | `/auth/reset-password` | новый пароль по коду из письма |
 | POST | `/auth/refresh` | новый access по refresh-cookie |
 | POST | `/auth/logout` | сбросить cookie |
-| GET | `/auth/me` | текущая сессия; без cookie — 401 |
+| GET | `/auth/me` | текущая сессия; почта и телефон учётки; без cookie — 401 |
+| PATCH | `/auth/me` | S, R: почта и телефон учётки, карточку не меняет |
 | POST | `/auth/admin/login` | вход админа |
 | POST | `/auth/admin/refresh` | обновить access админа |
 | POST | `/auth/admin/logout` | выход админа |

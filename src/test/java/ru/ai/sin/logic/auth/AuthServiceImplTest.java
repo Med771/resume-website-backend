@@ -23,6 +23,7 @@ import ru.ai.sin.helper.JwtHelper;
 import ru.ai.sin.helper.SecurityHelper;
 import ru.ai.sin.logic.auth.dto.AuthMeDTO;
 import ru.ai.sin.logic.auth.dto.ForgotPasswordReq;
+import ru.ai.sin.logic.auth.dto.PatchAuthAccountReq;
 import ru.ai.sin.logic.auth.dto.LoginRequest;
 import ru.ai.sin.logic.auth.dto.ResetPasswordReq;
 import ru.ai.sin.logic.auth.dto.TokenPair;
@@ -232,6 +233,11 @@ class AuthServiceImplTest {
         UserEnt user = new UserEnt(RoleEnum.STUDENT, "Alice", "alice", "hash");
         user.setId(userId);
         user.setAccountStatus(AccountStatus.APPROVED);
+        user.setRegistrationEmail("acc@a.ru");
+        user.setRegistrationPhone("+79990001122");
+        StudentEnt card = new StudentEnt();
+        card.setUserInformation(new ru.ai.sin.models.embeddables.UserInformation("Card", "Name", "card@a.ru"));
+        user.setStudent(card);
 
         when(securityHelper.getCurrentUsernameOptional()).thenReturn(Optional.of("alice"));
         when(securityHelper.getCurrentRoleOptional()).thenReturn(Optional.of("STUDENT"));
@@ -247,6 +253,8 @@ class AuthServiceImplTest {
         assertThat(me.rejectionReason()).isNull();
         assertThat(me.rejectionComment()).isNull();
         assertThat(me.draftGraceEndsAt()).isNull();
+        assertThat(me.email()).isEqualTo("acc@a.ru");
+        assertThat(me.phoneNumber()).isEqualTo("+79990001122");
     }
 
     @Test
@@ -289,6 +297,66 @@ class AuthServiceImplTest {
         assertThat(me.accountStatus()).isEqualTo("REJECTED");
         assertThat(me.rejectionReason()).isEqualTo("INCOMPLETE_PROFILE");
         assertThat(me.rejectionComment()).isEqualTo("Нет описания опыта");
+    }
+
+    @Test
+    void patchAccount_foreignEmail_rejected() {
+        UserEnt user = accountUser("me@a.ru", true);
+        UserEnt other = new UserEnt(RoleEnum.STUDENT, "Other", "other", "hash");
+        other.setId(UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc"));
+        when(securityHelper.getCurrentUsername()).thenReturn("alice");
+        when(userRepo.findByUsernameFetchingLinks("alice")).thenReturn(Optional.of(user));
+        when(userRepo.findFrontendUsersByNormalizedEmail(eq("other@a.ru"), any())).thenReturn(List.of(other));
+
+        assertThatThrownBy(() -> authService.patchCurrentAccount(new PatchAuthAccountReq("other@a.ru", null)))
+                .isInstanceOf(BadRequestException.class);
+        assertThat(user.getRegistrationEmail()).isEqualTo("me@a.ru");
+        assertThat(user.isEmailVerified()).isTrue();
+        assertThat(user.getStudent().getUserInformation().getEmail()).isEqualTo("card@a.ru");
+    }
+
+    @Test
+    void patchAccount_sameEmail_keepsVerified() {
+        UserEnt user = accountUser("me@a.ru", true);
+        when(securityHelper.getCurrentUsername()).thenReturn("alice");
+        when(userRepo.findByUsernameFetchingLinks("alice")).thenReturn(Optional.of(user));
+
+        AuthMeDTO me = authService.patchCurrentAccount(new PatchAuthAccountReq("Me@A.ru", "  "));
+
+        assertThat(me.emailVerified()).isTrue();
+        assertThat(user.getRegistrationEmail()).isEqualTo("me@a.ru");
+        verify(verificationOtpMailer, never()).trySendStudentEmailOtp(anyString(), anyString(), anyInt());
+        assertThat(user.getStudent().getUserInformation().getEmail()).isEqualTo("card@a.ru");
+    }
+
+    @Test
+    void patchAccount_newEmail_resetsVerifiedAndKeepsCard() {
+        UserEnt user = accountUser("me@a.ru", true);
+        when(securityHelper.getCurrentUsername()).thenReturn("alice");
+        when(userRepo.findByUsernameFetchingLinks("alice")).thenReturn(Optional.of(user));
+        when(userRepo.findFrontendUsersByNormalizedEmail(eq("new@a.ru"), any())).thenReturn(List.of(user));
+        when(passwordEncoder.encode(anyString())).thenReturn("otp-hash");
+        when(verificationOtpMailer.trySendStudentEmailOtp(eq("new@a.ru"), anyString(), anyInt())).thenReturn(true);
+
+        AuthMeDTO me = authService.patchCurrentAccount(new PatchAuthAccountReq("new@a.ru", "+79991112233"));
+
+        assertThat(user.getRegistrationEmail()).isEqualTo("new@a.ru");
+        assertThat(user.isEmailVerified()).isFalse();
+        assertThat(user.getRegistrationPhone()).isEqualTo("+79991112233");
+        assertThat(me.emailVerified()).isFalse();
+        assertThat(user.getStudent().getUserInformation().getEmail()).isEqualTo("card@a.ru");
+    }
+
+    private static UserEnt accountUser(String registrationEmail, boolean verified) {
+        UserEnt user = new UserEnt(RoleEnum.STUDENT, "Alice", "alice", "hash");
+        user.setId(UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+        user.setAccountStatus(AccountStatus.APPROVED);
+        user.setRegistrationEmail(registrationEmail);
+        user.setEmailVerified(verified);
+        StudentEnt card = new StudentEnt();
+        card.setUserInformation(new ru.ai.sin.models.embeddables.UserInformation("Card", "Name", "card@a.ru"));
+        user.setStudent(card);
+        return user;
     }
 
     @Test

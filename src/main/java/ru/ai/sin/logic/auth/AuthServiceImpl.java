@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.ai.sin.config.property.JwtProperties;
 import ru.ai.sin.config.property.MailProperties;
 import ru.ai.sin.exception.models.BadRequestException;
+import ru.ai.sin.exception.models.ForbiddenException;
 import ru.ai.sin.exception.models.NotFoundException;
 import ru.ai.sin.helper.AuthRoleGuard;
 import ru.ai.sin.helper.JwtHelper;
@@ -23,6 +24,7 @@ import ru.ai.sin.helper.SecurityHelper;
 import ru.ai.sin.logic.auth.dto.AuthMeDTO;
 import ru.ai.sin.logic.auth.dto.ChangePasswordReq;
 import ru.ai.sin.logic.auth.dto.ForgotPasswordReq;
+import ru.ai.sin.logic.auth.dto.PatchAuthAccountReq;
 import ru.ai.sin.logic.auth.dto.LoginRequest;
 import ru.ai.sin.logic.auth.dto.ResetPasswordReq;
 import ru.ai.sin.logic.auth.dto.TokenPair;
@@ -48,6 +50,7 @@ public class AuthServiceImpl implements AuthService {
 
     private static final String INVALID_RESET_CODE = "Неверный или просроченный код";
     private static final List<RoleEnum> RESET_ROLES = List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER);
+    private static final java.util.regex.Pattern ACCOUNT_PHONE = java.util.regex.Pattern.compile("\\+?\\d{1,32}");
 
     private final AuthenticationManager authenticationManager;
     private final JwtHelper jwtHelper;
@@ -117,7 +120,97 @@ public class AuthServiceImpl implements AuthService {
                 user.isHintsDisabled(),
                 rejectionReason,
                 rejectionComment,
-                null);
+                null,
+                blankToNull(user.getRegistrationEmail()),
+                blankToNull(user.getRegistrationPhone()));
+    }
+
+    @Override
+    @Transactional
+    public AuthMeDTO patchCurrentAccount(PatchAuthAccountReq req) {
+        String username = securityHelper.getCurrentUsername();
+        UserEnt user = userRepo.findByUsernameFetchingLinks(username)
+                .orElseThrow(() -> new NotFoundException("User not found"));
+        if (user.getRole() != RoleEnum.STUDENT && user.getRole() != RoleEnum.RECRUITER) {
+            throw new ForbiddenException("Почту и телефон аккаунта меняет студент или работодатель");
+        }
+        if (req != null) {
+            applyAccountEmail(user, req.email());
+            applyAccountPhone(user, req.phoneNumber());
+        }
+        userRepo.save(user);
+        return sessionOf(user, username);
+    }
+
+    private void applyAccountEmail(UserEnt user, String rawEmail) {
+        if (rawEmail == null || rawEmail.isBlank()) {
+            return;
+        }
+        String email = normalizeEmail(rawEmail);
+        if (!email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            throw new BadRequestException("Укажите почту");
+        }
+        String current = blankToNull(user.getRegistrationEmail());
+        if (current != null && current.equalsIgnoreCase(email)) {
+            return;
+        }
+        boolean foreign = userRepo.findFrontendUsersByNormalizedEmail(email, RESET_ROLES).stream()
+                .anyMatch(other -> user.getId() == null || !user.getId().equals(other.getId()));
+        if (foreign) {
+            throw new BadRequestException("Пользователь с такой почтой уже зарегистрирован");
+        }
+        user.setRegistrationEmail(email);
+        user.setEmailVerified(false);
+        sendAccountEmailCode(user, email);
+    }
+
+    private void applyAccountPhone(UserEnt user, String rawPhone) {
+        if (rawPhone == null || rawPhone.isBlank()) {
+            return;
+        }
+        String phone = rawPhone.trim();
+        if (!ACCOUNT_PHONE.matcher(phone).matches()) {
+            throw new BadRequestException("Укажите телефон");
+        }
+        user.setRegistrationPhone(phone);
+    }
+
+    private void sendAccountEmailCode(UserEnt user, String email) {
+        String code = fourDigitCode();
+        int ttl = Math.max(1, mailProperties.getOtpTtlMinutes());
+        user.setEmailOtpHash(passwordEncoder.encode(code));
+        user.setEmailOtpExpiresAt(LocalDateTime.now().plusMinutes(ttl));
+        boolean sent = user.getRole() == RoleEnum.RECRUITER
+                ? verificationOtpMailer.trySendRecruiterEmailOtp(email, code, ttl)
+                : verificationOtpMailer.trySendStudentEmailOtp(email, code, ttl);
+        if (!sent && !mailProperties.isAllowDevConfirm()) {
+            throw new BadRequestException("Не удалось отправить код на почту. Попробуйте позже.");
+        }
+    }
+
+    private AuthMeDTO sessionOf(UserEnt user, String username) {
+        String role = user.getRole() == null ? "" : user.getRole().getRole();
+        AccountStatus status = user.getAccountStatus() != null ? user.getAccountStatus() : AccountStatus.APPROVED;
+        String rejectionReason = null;
+        String rejectionComment = null;
+        if (user.getRole() == RoleEnum.STUDENT
+                && status == AccountStatus.REJECTED
+                && user.getStudent() != null) {
+            rejectionReason = blankToNull(user.getStudent().getRejectionReason());
+            rejectionComment = blankToNull(user.getStudent().getRejectionComment());
+        }
+        return new AuthMeDTO(
+                user.getId(),
+                username,
+                role,
+                status.getCode(),
+                user.isEmailVerified(),
+                user.isHintsDisabled(),
+                rejectionReason,
+                rejectionComment,
+                null,
+                blankToNull(user.getRegistrationEmail()),
+                blankToNull(user.getRegistrationPhone()));
     }
 
     private static String blankToNull(String value) {

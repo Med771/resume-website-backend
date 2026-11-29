@@ -3,6 +3,7 @@ package ru.ai.sin.logic.auth;
 import jakarta.servlet.http.HttpServletRequest;
 import ru.ai.sin.logic.auth.dto.AuthMeDTO;
 import ru.ai.sin.logic.auth.dto.ChangePasswordReq;
+import ru.ai.sin.logic.auth.dto.PatchAuthAccountReq;
 import ru.ai.sin.logic.auth.dto.ForgotPasswordReq;
 import ru.ai.sin.logic.auth.dto.LoginRequest;
 import ru.ai.sin.logic.auth.dto.ResetPasswordReq;
@@ -23,6 +24,8 @@ public interface AuthService {
     String adminRefresh(HttpServletRequest request);
 
     AuthMeDTO getCurrentSession();
+
+    AuthMeDTO patchCurrentAccount(PatchAuthAccountReq req);
 
     void changePassword(ChangePasswordReq req);
 
