@@ -1,3 +1,8 @@
+server:
+  tomcat:
+    max-http-form-post-size: 80MB
+    max-swallow-size: 80MB
+
 spring:
   application:
     name: resume-backend
