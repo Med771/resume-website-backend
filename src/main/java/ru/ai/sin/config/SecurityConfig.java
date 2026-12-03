@@ -60,6 +60,7 @@ public class SecurityConfig {
                                 "/v3/api-docs/**"
                         ).permitAll()
                         .requestMatchers("/auth/confirm-email", "/auth/resend-email-confirmation").authenticated()
+                        .requestMatchers(HttpMethod.PATCH, "/auth/me").authenticated()
                         .requestMatchers("/auth/**").permitAll()
                         .requestMatchers("/public/analytics/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/main/status").permitAll()

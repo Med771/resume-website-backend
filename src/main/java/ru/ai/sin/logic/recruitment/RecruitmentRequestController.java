@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import ru.ai.sin.logic.recruitment.dto.FilterRecruitmentRequestReq;
 import ru.ai.sin.logic.recruitment.dto.RecruitmentRequestDTO;
 import ru.ai.sin.logic.recruitment.dto.RecruitmentResponseDTO;
+import ru.ai.sin.logic.recruitment.dto.SaveRecruitmentDraftReq;
 import ru.ai.sin.logic.recruitment.dto.UpsertRecruitmentRequestReq;
 import ru.ai.sin.models.PageResponse;
 
@@ -41,6 +42,14 @@ public class RecruitmentRequestController {
         return ResponseEntity.status(HttpStatus.CREATED).body(recruitmentRequestService.create(req));
     }
 
+    @Operation(summary = "Сохранить черновик", description = "Поля можно не заполнять. Черновик виден владельцу и админу, студент его не видит.")
+    @PostMapping("/drafts")
+    @PreAuthorize("hasAnyRole('RECRUITER', 'ADMIN')")
+    public ResponseEntity<RecruitmentRequestDTO> saveDraft(
+            @Valid @RequestBody(required = false) SaveRecruitmentDraftReq req) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(recruitmentRequestService.saveDraft(req));
+    }
+
     @Operation(summary = "Список заявок", description = "Админ видит все. Работодатель — только свои. Студент с одобренной анкетой — открытые внутри окна публикации.")
     @PostMapping("/filter")
     @PreAuthorize("hasAnyRole('STUDENT', 'RECRUITER', 'ADMIN')")
@@ -57,13 +66,20 @@ public class RecruitmentRequestController {
         return ResponseEntity.ok(recruitmentRequestService.getById(id));
     }
 
-    @Operation(summary = "Обновить заявку", description = "Владелец и админ. Архивную менять нельзя.")
+    @Operation(summary = "Обновить заявку", description = "Владелец и админ. Черновик можно сохранить неполным. У открытой и закрытой заявки обязательные поля проверяются. Архивную менять нельзя.")
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('RECRUITER', 'ADMIN')")
     public ResponseEntity<RecruitmentRequestDTO> update(
             @PathVariable UUID id,
-            @Valid @RequestBody UpsertRecruitmentRequestReq req) {
+            @Valid @RequestBody(required = false) SaveRecruitmentDraftReq req) {
         return ResponseEntity.ok(recruitmentRequestService.update(id, req));
+    }
+
+    @Operation(summary = "Опубликовать черновик", description = "Проверяет обязательные поля и переводит заявку в OPEN. Пустое начало публикации становится текущим временем. Пустой конец значит бессрочно.")
+    @PostMapping("/{id}/publish")
+    @PreAuthorize("hasAnyRole('RECRUITER', 'ADMIN')")
+    public ResponseEntity<RecruitmentRequestDTO> publish(@PathVariable UUID id) {
+        return ResponseEntity.ok(recruitmentRequestService.publish(id));
     }
 
     @Operation(summary = "Закрыть заявку", description = "Новые отклики больше не принимаются. Уже принятые отклики остаются.")

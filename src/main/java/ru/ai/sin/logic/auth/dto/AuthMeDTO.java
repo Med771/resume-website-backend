@@ -27,6 +27,12 @@ public record AuthMeDTO(
         String rejectionComment,
 
         @Schema(description = "Поле сессии остаётся и всегда пустое")
-        java.time.LocalDateTime draftGraceEndsAt
+        java.time.LocalDateTime draftGraceEndsAt,
+
+        @Schema(description = "Почта учётной записи. Пусто, если в users.registration_email ничего нет. Почта карточки сюда не подставляется")
+        String email,
+
+        @Schema(description = "Телефон учётной записи. Пусто, если в users.registration_phone ничего нет")
+        String phoneNumber
 ) {
 }

@@ -8,6 +8,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import ru.ai.sin.models.enums.CooperationFormat;
+import ru.ai.sin.models.enums.RecruitmentEngagement;
+import ru.ai.sin.models.enums.RecruitmentPaperwork;
+import ru.ai.sin.models.enums.RecruitmentWeeklyLoad;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -52,6 +55,19 @@ public record UpsertRecruitmentRequestReq(
         List<@NotNull @Positive Long> cityIds,
         @Size(max = 255)
         @Schema(description = "Название компании. Обязательно, когда заявку создаёт админ")
-        String companyName
+        String companyName,
+        @Schema(description = "Навыки из справочника студента. Можно не передавать")
+        List<@NotNull @Positive Long> skillIds,
+        @Schema(description = "Оплачиваемая. Пусто значит false")
+        Boolean paid,
+        @Min(0)
+        @Schema(description = "Зарплата в рублях. Хранится только при paid=true")
+        Integer salary,
+        @Schema(description = "Оформление: SELF_EMPLOYED, LABOR_CODE, OTHER")
+        RecruitmentPaperwork paperwork,
+        @Schema(description = "Формат занятости: FULL_TIME, PART_TIME, PROJECT_WORK, OTHER. Пусто значит любой")
+        RecruitmentEngagement engagement,
+        @Schema(description = "Нагрузка в неделю: UP_TO_10, H10_TO_19, H20_TO_39, H40_PLUS")
+        RecruitmentWeeklyLoad weeklyLoad
 ) {
 }

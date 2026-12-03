@@ -1,7 +1,10 @@
 package ru.ai.sin.logic.recruitment.dto;
 
 import ru.ai.sin.models.enums.CooperationFormat;
+import ru.ai.sin.models.enums.RecruitmentEngagement;
+import ru.ai.sin.models.enums.RecruitmentPaperwork;
 import ru.ai.sin.models.enums.RecruitmentRequestStatus;
+import ru.ai.sin.models.enums.RecruitmentWeeklyLoad;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -14,7 +17,7 @@ public record RecruitmentRequestDTO(
         String tasks,
         String qualificationRequirements,
         String workConditions,
-        int studentCount,
+        Integer studentCount,
         CooperationFormat cooperationFormat,
         Boolean readyToRequestStudents,
         String scheduleNote,
@@ -23,6 +26,12 @@ public record RecruitmentRequestDTO(
         LocalDateTime publishedTo,
         RecruitmentRequestStatus status,
         List<Long> specialityIds,
-        List<Long> cityIds
+        List<Long> cityIds,
+        List<Long> skillIds,
+        boolean paid,
+        Integer salary,
+        RecruitmentPaperwork paperwork,
+        RecruitmentEngagement engagement,
+        RecruitmentWeeklyLoad weeklyLoad
 ) {
 }

@@ -1,11 +1,16 @@
+server:
+  tomcat:
+    max-http-form-post-size: 80MB
+    max-swallow-size: 80MB
+
 spring:
   application:
     name: resume-backend
 
   servlet:
     multipart:
-      max-file-size: 12MB
-      max-request-size: 12MB
+      max-file-size: 80MB
+      max-request-size: 80MB
 
   datasource:
     url: jdbc:postgresql://${DATABASE_NAME}:${DATABASE_PORT}/${DATABASE_DB}
@@ -44,7 +49,7 @@ logging:
 
 app:
   info:
-    version: 1.0.8
+    version: 1.0.9
 
   logging:
     pattern: "%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n"
@@ -54,6 +59,7 @@ app:
   file:
     path: file
     max-size-bytes: 10485760
+    career-video-max-bytes: 83886080
 
   registration:
     rate-limit-per-ip-per-hour: 10
