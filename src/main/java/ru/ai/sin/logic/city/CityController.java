@@ -44,7 +44,7 @@ public class CityController {
     @Operation(summary = "Фильтр городов", description = "Необязательная подстрока имени. Без входа")
     @PostMapping(path = "/filter")
     public ResponseEntity<PageResponse<CityDTO>> filter(
-            @PageableDefault Pageable pageable,
+            @PageableDefault(size = 50) Pageable pageable,
             @Valid @RequestBody(required = false) FilterCityReq filter
     ) {
         return ResponseEntity.ok(cityService.getAllByFilter(pageable, filter));
