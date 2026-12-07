@@ -10,6 +10,8 @@ import ru.ai.sin.helper.FileHelper;
 import ru.ai.sin.helper.SecurityHelper;
 import ru.ai.sin.logic.recruiter.RecruiterEnt;
 import ru.ai.sin.logic.recruiter.RecruiterRepo;
+import ru.ai.sin.logic.siteproject.SiteProjectEnt;
+import ru.ai.sin.logic.siteproject.SiteProjectRepo;
 import ru.ai.sin.logic.student.StudentEnt;
 import ru.ai.sin.logic.student.StudentRepo;
 import ru.ai.sin.logic.student.version.StudentProfileVersionService;
@@ -17,6 +19,7 @@ import ru.ai.sin.logic.user.UserEnt;
 import ru.ai.sin.logic.user.UserRepo;
 
 import java.io.FileNotFoundException;
+import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,6 +35,7 @@ public class MainServiceImpl implements MainService {
     private final AccountAccessHelper accountAccessHelper;
     private final SecurityHelper securityHelper;
     private final StudentProfileVersionService profileVersions;
+    private final SiteProjectRepo siteProjectRepo;
 
     @Override
     public byte[] getFileContent(String fileName) {
@@ -69,9 +73,24 @@ public class MainServiceImpl implements MainService {
             }
             throw new NotFoundException("File not found");
         }
-        if (!securityHelper.isCurrentUserAdmin()) {
-            throw new NotFoundException("File not found");
+        if (securityHelper.isCurrentUserAdmin() || hasVisibleProjectImage(fileName)) {
+            return;
         }
+        throw new NotFoundException("File not found");
+    }
+
+    private boolean hasVisibleProjectImage(String fileName) {
+        if (fileName == null || fileName.isBlank()) {
+            return false;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        return siteProjectRepo.findProjectsByImagePath(fileName).stream()
+                .anyMatch(project -> isInPublicationWindow(project, now));
+    }
+
+    private static boolean isInPublicationWindow(SiteProjectEnt project, LocalDateTime now) {
+        return (project.getPublishedFrom() == null || !project.getPublishedFrom().isAfter(now))
+                && (project.getPublishedTo() == null || !project.getPublishedTo().isBefore(now));
     }
 
     private boolean canReadRecruiterPhoto(UUID recruiterId) {
