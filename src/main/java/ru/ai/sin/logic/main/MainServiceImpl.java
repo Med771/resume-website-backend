@@ -73,7 +73,11 @@ public class MainServiceImpl implements MainService {
             }
             throw new NotFoundException("File not found");
         }
-        if (securityHelper.isCurrentUserAdmin() || hasVisibleProjectImage(fileName)) {
+        if (securityHelper.isCurrentUserAdmin()) {
+            return;
+        }
+        if (hasVisibleProjectImage(fileName)) {
+            accountAccessHelper.requireApprovedRecruiter();
             return;
         }
         throw new NotFoundException("File not found");

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import ru.ai.sin.exception.models.ForbiddenException;
 import ru.ai.sin.exception.models.NotFoundException;
 import ru.ai.sin.helper.AccountAccessHelper;
 import ru.ai.sin.helper.FileHelper;
@@ -133,6 +134,20 @@ class MainServiceImplTest {
         assertThatThrownBy(() -> service.getFileContent("old.png"))
                 .isInstanceOf(NotFoundException.class);
         verify(fileHelper, never()).getFileContent("old.png");
+    }
+
+    @Test
+    void unapprovedRecruiterDoesNotReadOpenProjectImage() throws Exception {
+        SiteProjectEnt project = new SiteProjectEnt();
+        when(studentRepo.findByImagePath("gallery.png")).thenReturn(Optional.empty());
+        when(securityHelper.isCurrentUserAdmin()).thenReturn(false);
+        when(siteProjectRepo.findProjectsByImagePath("gallery.png")).thenReturn(List.of(project));
+        org.mockito.Mockito.doThrow(new ForbiddenException("Аккаунт ожидает одобрения администратором"))
+                .when(accountAccessHelper).requireApprovedRecruiter();
+
+        assertThatThrownBy(() -> service.getFileContent("gallery.png"))
+                .isInstanceOf(ForbiddenException.class);
+        verify(fileHelper, never()).getFileContent("gallery.png");
     }
 
     @Test
