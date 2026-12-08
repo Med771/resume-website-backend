@@ -5,12 +5,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import ru.ai.sin.exception.models.ForbiddenException;
 import ru.ai.sin.exception.models.NotFoundException;
 import ru.ai.sin.helper.AccountAccessHelper;
 import ru.ai.sin.helper.FileHelper;
 import ru.ai.sin.helper.SecurityHelper;
 import ru.ai.sin.logic.recruiter.RecruiterEnt;
 import ru.ai.sin.logic.recruiter.RecruiterRepo;
+import ru.ai.sin.logic.siteproject.SiteProjectEnt;
+import ru.ai.sin.logic.siteproject.SiteProjectRepo;
 import ru.ai.sin.logic.student.StudentEnt;
 import ru.ai.sin.logic.student.version.StudentProfileVersionService;
 import ru.ai.sin.logic.student.StudentRepo;
@@ -18,6 +21,8 @@ import ru.ai.sin.logic.user.UserEnt;
 import ru.ai.sin.logic.user.UserRepo;
 import ru.ai.sin.models.enums.RoleEnum;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -46,6 +51,8 @@ class MainServiceImplTest {
     private SecurityHelper securityHelper;
     @Mock
     private StudentProfileVersionService profileVersions;
+    @Mock
+    private SiteProjectRepo siteProjectRepo;
 
     @InjectMocks
     private MainServiceImpl service;
@@ -103,6 +110,44 @@ class MainServiceImplTest {
         assertThatThrownBy(() -> service.getFileContent("chat-file.jpg"))
                 .isInstanceOf(NotFoundException.class);
         verify(fileHelper, never()).getFileContent(org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void studentReadsOpenProjectImage() throws Exception {
+        SiteProjectEnt project = new SiteProjectEnt();
+        when(studentRepo.findByImagePath("gallery.png")).thenReturn(Optional.empty());
+        when(securityHelper.isCurrentUserAdmin()).thenReturn(false);
+        when(siteProjectRepo.findProjectsByImagePath("gallery.png")).thenReturn(List.of(project));
+        when(fileHelper.getFileContent("gallery.png")).thenReturn(new byte[] {5});
+
+        assertThat(service.getFileContent("gallery.png")).containsExactly(5);
+    }
+
+    @Test
+    void studentDoesNotReadProjectImageOutsideWindow() throws Exception {
+        SiteProjectEnt project = new SiteProjectEnt();
+        project.setPublishedTo(LocalDateTime.now().minusDays(1));
+        when(studentRepo.findByImagePath("old.png")).thenReturn(Optional.empty());
+        when(securityHelper.isCurrentUserAdmin()).thenReturn(false);
+        when(siteProjectRepo.findProjectsByImagePath("old.png")).thenReturn(List.of(project));
+
+        assertThatThrownBy(() -> service.getFileContent("old.png"))
+                .isInstanceOf(NotFoundException.class);
+        verify(fileHelper, never()).getFileContent("old.png");
+    }
+
+    @Test
+    void unapprovedRecruiterDoesNotReadOpenProjectImage() throws Exception {
+        SiteProjectEnt project = new SiteProjectEnt();
+        when(studentRepo.findByImagePath("gallery.png")).thenReturn(Optional.empty());
+        when(securityHelper.isCurrentUserAdmin()).thenReturn(false);
+        when(siteProjectRepo.findProjectsByImagePath("gallery.png")).thenReturn(List.of(project));
+        org.mockito.Mockito.doThrow(new ForbiddenException("Аккаунт ожидает одобрения администратором"))
+                .when(accountAccessHelper).requireApprovedRecruiter();
+
+        assertThatThrownBy(() -> service.getFileContent("gallery.png"))
+                .isInstanceOf(ForbiddenException.class);
+        verify(fileHelper, never()).getFileContent("gallery.png");
     }
 
     @Test

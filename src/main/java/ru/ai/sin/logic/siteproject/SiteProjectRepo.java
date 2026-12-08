@@ -35,4 +35,10 @@ public interface SiteProjectRepo extends JpaRepository<SiteProjectEnt, UUID> {
             ORDER BY s.userInformation.lastName, s.userInformation.firstName, s.id
             """)
     List<UUID> findStudentIdsByProjectId(@Param("projectId") UUID projectId);
+
+    @Query("""
+            SELECT DISTINCT p FROM SiteProjectImageEnt i JOIN i.project p
+            WHERE i.imagePath = :imagePath
+            """)
+    List<SiteProjectEnt> findProjectsByImagePath(@Param("imagePath") String imagePath);
 }

@@ -3,6 +3,7 @@ package ru.ai.sin.logic.siteproject;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.ai.sin.helper.AccountAccessHelper;
 import ru.ai.sin.helper.SecurityHelper;
 import ru.ai.sin.exception.models.BadRequestException;
 import ru.ai.sin.exception.models.NotFoundException;
@@ -42,10 +43,12 @@ public class SiteProjectServiceImpl implements SiteProjectService {
     private final SkillRepo skillRepo;
     private final SkillMapper skillMapper;
     private final SecurityHelper securityHelper;
+    private final AccountAccessHelper accountAccessHelper;
 
     @Override
     @Transactional(readOnly = true)
     public List<SiteProjectDTO> filter(FilterSiteProjectReq req) {
+        accountAccessHelper.requireApprovedRecruiter();
         boolean admin = securityHelper.isCurrentUserAdmin();
         boolean includeStudents = admin || isRecruiter();
         return listMatching(normalize(req), admin, includeStudents);
@@ -54,6 +57,7 @@ public class SiteProjectServiceImpl implements SiteProjectService {
     @Override
     @Transactional(readOnly = true)
     public SiteProjectDTO getById(UUID id) {
+        accountAccessHelper.requireApprovedRecruiter();
         boolean admin = securityHelper.isCurrentUserAdmin();
         boolean includeStudents = admin || isRecruiter();
         SiteProjectEnt project = loadById(id, includeStudents);

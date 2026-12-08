@@ -10,6 +10,7 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import ru.ai.sin.exception.models.ForbiddenException;
 import ru.ai.sin.exception.models.NotFoundException;
 import ru.ai.sin.logic.account.StudentReviewState;
 import ru.ai.sin.logic.profile.ProfileCommunicationGateService;
@@ -156,18 +157,17 @@ class StudentServiceImplVisibilityTest {
     }
 
     @Test
-    void cardsFilter_unapprovedRecruiter_usesCatalogQuery() {
+    void cardsFilter_unapprovedRecruiter_forbidden() {
         UserEnt recruiter = new UserEnt();
         recruiter.setRole(RoleEnum.RECRUITER);
         recruiter.setAccountStatus(AccountStatus.PENDING_APPROVAL);
         when(accountAccessHelper.requireCurrentUser()).thenReturn(recruiter);
-        when(studentRepo.findAll(ArgumentMatchers.<Specification<StudentEnt>>any(), any(Pageable.class)))
-                .thenReturn(new PageImpl<>(List.of()));
+        org.mockito.Mockito.doThrow(new ForbiddenException("Аккаунт ожидает одобрения администратором"))
+                .when(accountAccessHelper).requireApprovedRecruiter();
 
-        studentService.getAllCardsByFilter(PageRequest.of(0, 20), emptyFilter());
-
-        verify(studentRepo).findAll(ArgumentMatchers.<Specification<StudentEnt>>any(), any(Pageable.class));
-        verify(accountAccessHelper, never()).requireApprovedAccount();
+        assertThatThrownBy(() -> studentService.getAllCardsByFilter(PageRequest.of(0, 20), emptyFilter()))
+                .isInstanceOf(ForbiddenException.class);
+        verify(studentRepo, never()).findAll(ArgumentMatchers.<Specification<StudentEnt>>any(), any(Pageable.class));
     }
 
     @Test

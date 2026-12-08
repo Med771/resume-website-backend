@@ -6,7 +6,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.ai.sin.exception.models.BadRequestException;
+import ru.ai.sin.exception.models.ForbiddenException;
 import ru.ai.sin.exception.models.NotFoundException;
+import ru.ai.sin.helper.AccountAccessHelper;
 import ru.ai.sin.helper.SecurityHelper;
 import ru.ai.sin.logic.siteproject.dto.FilterSiteProjectReq;
 import ru.ai.sin.logic.siteproject.dto.SiteProjectDTO;
@@ -44,6 +46,8 @@ class SiteProjectServiceImplTest {
     private SkillMapper skillMapper;
     @Mock
     private SecurityHelper securityHelper;
+    @Mock
+    private AccountAccessHelper accountAccessHelper;
 
     private SiteProjectServiceImpl service;
 
@@ -53,7 +57,8 @@ class SiteProjectServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        service = new SiteProjectServiceImpl(siteProjectRepo, studentRepo, skillRepo, skillMapper, securityHelper);
+        service = new SiteProjectServiceImpl(
+                siteProjectRepo, studentRepo, skillRepo, skillMapper, securityHelper, accountAccessHelper);
     }
 
     @Test
@@ -68,6 +73,16 @@ class SiteProjectServiceImplTest {
         assertThat(service.filter(null))
                 .extracting(SiteProjectDTO::title)
                 .containsExactly("Public", "Auth only");
+    }
+
+    @Test
+    void filter_unapprovedRecruiter_forbidden() {
+        org.mockito.Mockito.doThrow(new ForbiddenException("Аккаунт ожидает одобрения администратором"))
+                .when(accountAccessHelper).requireApprovedRecruiter();
+
+        assertThatThrownBy(() -> service.filter(null))
+                .isInstanceOf(ForbiddenException.class);
+        verify(siteProjectRepo, never()).findAllWithDetailsByOrderBySortOrderAsc();
     }
 
     @Test

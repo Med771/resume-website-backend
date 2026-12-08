@@ -148,11 +148,27 @@ public class AccountAccessHelper {
     }
 
     /**
+     * Работодатель без {@link AccountStatus#APPROVED} не читает каталог, чужие анкеты, проекты и фото.
+     * Студент и админ эту проверку проходят.
+     */
+    public void requireApprovedRecruiter() {
+        UserEnt user = userTools.findCurrentUserFetchingLinks().orElse(null);
+        if (user == null || user.getRole() != RoleEnum.RECRUITER) {
+            return;
+        }
+        if (user.getAccountStatus() != AccountStatus.APPROVED) {
+            throw new ForbiddenException("Аккаунт ожидает одобрения администратором");
+        }
+    }
+
+    /**
      * Своя карточка студента видна всегда. Админ видит любую.
-     * Чужую карточку видят студент и рекрутер с любым своим статусом,
+     * Чужую карточку видит студент и одобренный рекрутер,
      * если она открыта в каталоге и аккаунт владельца {@code APPROVED}. Иначе 404.
+     * Неодобренный рекрутер получает 403.
      */
     public void requireCanReadStudentResumeDetails(UUID studentId) {
+        requireApprovedRecruiter();
         if (studentId == null) {
             UserEnt user = requireCurrentUser();
             if (user.getRole() == RoleEnum.ADMIN || user.getRole() == RoleEnum.RECRUITER) {

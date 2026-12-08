@@ -219,6 +219,7 @@ public class StudentServiceImpl implements StudentService {
             FilterStudentReq filterStudentReq,
             UserEnt currentUser
     ) {
+        accountAccessHelper.requireApprovedRecruiter();
         boolean admin = currentUser.getRole() == RoleEnum.ADMIN;
         Sort sort = StudentSortResolver.resolve(filterStudentReq, !admin);
         Pageable effectivePageable = org.springframework.data.domain.PageRequest.of(
