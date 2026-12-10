@@ -28,6 +28,7 @@ import ru.ai.sin.logic.user.UserEnt;
 import ru.ai.sin.logic.user.UserRepo;
 import ru.ai.sin.logic.verification.VerificationOtpMailer;
 import ru.ai.sin.models.enums.AccountStatus;
+import ru.ai.sin.models.enums.RoleEnum;
 
 import java.util.List;
 import java.util.UUID;
@@ -84,7 +85,6 @@ class RecruiterSelfRegistrationServiceImplTest {
         lenient().when(verificationOtpMailer.trySendRecruiterEmailOtp(anyString(), anyString(), anyInt())).thenReturn(true);
         lenient().when(passwordEncoder.encode(anyString())).thenReturn("hash");
         lenient().when(userRepo.existsByUsername(anyString())).thenReturn(false);
-        lenient().when(recruiterRepo.existsByNormalizedEmail(anyString())).thenReturn(false);
         lenient().when(recruiterMapper.toEntity(any(AddRecruiterReq.class))).thenAnswer(invocation -> {
             AddRecruiterReq req = invocation.getArgument(0);
             RecruiterEnt recruiter = new RecruiterEnt();
@@ -138,7 +138,48 @@ class RecruiterSelfRegistrationServiceImplTest {
         assertThat(user.getName()).isEqualTo("Иванов Иван");
         assertThat(user.getAccountStatus()).isEqualTo(AccountStatus.PENDING_APPROVAL);
         assertThat(user.getEmailOtpHash()).isEqualTo("hash");
+        verify(userRepo).findFrontendUsersByNormalizedEmail(
+                "boss@test.local", List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER));
         verify(verificationOtpMailer).trySendRecruiterEmailOtp(eq("boss@test.local"), anyString(), eq(15));
+    }
+
+    @Test
+    void register_studentEmail_throwsEmailTaken() {
+        UserEnt student = new UserEnt();
+        student.setRole(RoleEnum.STUDENT);
+        when(userRepo.findFrontendUsersByNormalizedEmail(
+                "boss@test.local", List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER)))
+                .thenReturn(List.of(student));
+
+        assertEmailTaken(() -> service.registerAndIssueTokens(
+                request(null, null, null, "Иван", "Иванов"), httpRequest));
+        verify(recruiterRepo, never()).save(any());
+        verify(userRepo, never()).save(any());
+    }
+
+    @Test
+    void register_duplicateRecruiterEmail_throwsEmailTaken() {
+        when(userRepo.findFrontendUsersByNormalizedEmail(
+                "boss@test.local", List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER)))
+                .thenReturn(List.of(new UserEnt()));
+
+        assertEmailTaken(() -> service.registerAndIssueTokens(
+                request(null, null, null, "Иван", "Иванов"), httpRequest));
+        verify(recruiterRepo, never()).save(any());
+    }
+
+    @Test
+    void register_emailDifferentCase_throwsEmailTaken() {
+        when(userRepo.findFrontendUsersByNormalizedEmail(
+                "boss@test.local", List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER)))
+                .thenReturn(List.of(new UserEnt()));
+        RecruiterSelfRegistrationReq req = new RecruiterSelfRegistrationReq(
+                "boss", "SecurePass123", "SecurePass123", null,
+                "ООО Ромашка", null, "Иван", "Иванов", null,
+                "Boss@Test.Local", null, null, null);
+
+        assertEmailTaken(() -> service.registerAndIssueTokens(req, httpRequest));
+        verify(recruiterRepo, never()).save(any());
     }
 
     @Test
@@ -190,6 +231,13 @@ class RecruiterSelfRegistrationServiceImplTest {
         assertThatThrownBy(() -> service.registerAndIssueTokens(req, httpRequest))
                 .isInstanceOf(BadRequestException.class)
                 .hasMessageContaining("email");
+    }
+
+    private static void assertEmailTaken(org.junit.jupiter.api.function.Executable call) {
+        assertThatThrownBy(call::execute)
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Эта почта уже занята. Войдите в аккаунт или сбросьте пароль.")
+                .hasFieldOrPropertyWithValue("code", "EMAIL_TAKEN");
     }
 
     private static RecruiterSelfRegistrationReq request(

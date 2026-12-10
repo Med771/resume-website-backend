@@ -31,6 +31,8 @@ import ru.ai.sin.models.enums.AccountStatus;
 import ru.ai.sin.models.enums.RoleEnum;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 
 @Slf4j
@@ -77,8 +79,8 @@ public class StudentRegistrationServiceImpl implements StudentRegistrationServic
         if (registrationProperties.isReservedUsername(username, userProperties)) {
             throw new BadRequestException("Этот логин зарезервирован");
         }
-        if (studentRepo.existsByNormalizedEmail(email)) {
-            throw new BadRequestException("Пользователь с такой почтой уже зарегистрирован");
+        if (isEmailTaken(email)) {
+            throw emailTaken();
         }
 
         StudentEnt student = studentRepo.save(createDraftStudent(req, phone, email));
@@ -220,6 +222,18 @@ public class StudentRegistrationServiceImpl implements StudentRegistrationServic
         student.setContactInformation(contact);
 
         return student;
+    }
+
+    private boolean isEmailTaken(String email) {
+        String normalized = email.trim().toLowerCase(Locale.ROOT);
+        return !userRepo.findFrontendUsersByNormalizedEmail(
+                normalized, List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER)).isEmpty();
+    }
+
+    private static BadRequestException emailTaken() {
+        return new BadRequestException(
+                "Эта почта уже занята. Войдите в аккаунт или сбросьте пароль.",
+                "EMAIL_TAKEN");
     }
 
     private static BadRequestException conflict() {

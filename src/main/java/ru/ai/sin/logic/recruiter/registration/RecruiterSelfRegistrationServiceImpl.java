@@ -33,6 +33,8 @@ import ru.ai.sin.models.enums.RoleEnum;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 
 @Slf4j
@@ -72,8 +74,8 @@ public class RecruiterSelfRegistrationServiceImpl implements RecruiterSelfRegist
 
         validateUsernameAvailable(username);
 
-        if (email != null && recruiterRepo.existsByNormalizedEmail(email)) {
-            throw conflict();
+        if (email != null && isEmailTaken(email)) {
+            throw emailTaken();
         }
 
         String companyName = trimToNull(req.companyName());
@@ -157,6 +159,18 @@ public class RecruiterSelfRegistrationServiceImpl implements RecruiterSelfRegist
 
     private static String buildDisplayName(RecruiterSelfRegistrationReq req) {
         return ParticipantDisplayNames.fromFio(req.lastName(), req.firstName(), req.middleName());
+    }
+
+    private boolean isEmailTaken(String email) {
+        String normalized = email.trim().toLowerCase(Locale.ROOT);
+        return !userRepo.findFrontendUsersByNormalizedEmail(
+                normalized, List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER)).isEmpty();
+    }
+
+    private static BadRequestException emailTaken() {
+        return new BadRequestException(
+                "Эта почта уже занята. Войдите в аккаунт или сбросьте пароль.",
+                "EMAIL_TAKEN");
     }
 
     private static BadRequestException conflict() {
