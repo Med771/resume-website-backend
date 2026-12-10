@@ -94,6 +94,8 @@ public class RecruitmentRequestService {
         }
         if (user.getRole() == RoleEnum.ADMIN) {
             entity.setCompanyName(strict ? requireCompanyName(body.companyName()) : blankToNull(body.companyName()));
+        } else {
+            entity.setCompanyName(blankToNull(body.companyName()));
         }
         applyFields(entity, body);
         replaceLinks(entity.getId(), body.specialityIds(), body.cityIds(), body.skillIds(), strict);
@@ -240,7 +242,7 @@ public class RecruitmentRequestService {
             throw new ForbiddenException("Заявку может создать только одобренный работодатель");
         }
         entity.setRecruiterId(requireRecruiterId(user));
-        entity.setCompanyName(null);
+        entity.setCompanyName(blankToNull(companyName));
     }
 
     private static SaveRecruitmentDraftReq fromUpsert(UpsertRecruitmentRequestReq req) {
@@ -476,11 +478,11 @@ public class RecruitmentRequestService {
     }
 
     private RecruitmentRequestDTO toDto(RecruitmentRequestEnt entity) {
-        String companyName = entity.getCompanyName();
-        if (entity.getRecruiterId() != null) {
+        String companyName = blankToNull(entity.getCompanyName());
+        if (companyName == null && entity.getRecruiterId() != null) {
             companyName = recruiterRepo.findById(entity.getRecruiterId())
                     .map(RecruiterEnt::getCompanyName)
-                    .orElse(companyName);
+                    .orElse(null);
         }
         List<Long> specialityIds = specialityLinkRepo.findByRecruitmentRequestId(entity.getId()).stream()
                 .map(RecruitmentRequestSpecialityEnt::getSpecialityId)

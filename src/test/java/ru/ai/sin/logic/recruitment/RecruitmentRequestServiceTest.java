@@ -3,16 +3,20 @@ package ru.ai.sin.logic.recruitment;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.ai.sin.exception.models.BadRequestException;
 import ru.ai.sin.exception.models.ConflictException;
 import ru.ai.sin.exception.models.ForbiddenException;
 import ru.ai.sin.exception.models.NotFoundException;
+import ru.ai.sin.logic.city.CityEnt;
 import ru.ai.sin.logic.recruitment.dto.RecruitmentRequestDTO;
 import ru.ai.sin.logic.recruitment.dto.SaveRecruitmentDraftReq;
+import ru.ai.sin.logic.recruitment.dto.UpsertRecruitmentRequestReq;
 import ru.ai.sin.logic.skill.SkillRepo;
 import ru.ai.sin.logic.city.CityRepo;
+import ru.ai.sin.logic.speciality.SpecialityEnt;
 import ru.ai.sin.logic.recruiter.RecruiterEnt;
 import ru.ai.sin.logic.recruiter.RecruiterRepo;
 import ru.ai.sin.logic.speciality.SpecialityRepo;
@@ -27,12 +31,15 @@ import ru.ai.sin.models.enums.RoleEnum;
 import ru.ai.sin.tools.UserTools;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -78,6 +85,89 @@ class RecruitmentRequestServiceTest {
         service = new RecruitmentRequestService(
                 requestRepo, specialityLinkRepo, cityLinkRepo, skillLinkRepo, responseRepo,
                 specialityRepo, cityRepo, skillRepo, recruiterRepo, studentRepo, userTools, profileVersions);
+    }
+
+    @Test
+    void create_recruiterTitle_returnedInsteadOfProfileCompany() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        when(requestRepo.save(any())).thenAnswer(invocation -> {
+            RecruitmentRequestEnt saved = invocation.getArgument(0);
+            saved.setId(requestId);
+            return saved;
+        });
+        stubPlaces();
+        profileCompany("Контур");
+
+        RecruitmentRequestDTO dto = service.create(requestWithTitle("Career Track"));
+
+        assertThat(savedRequest().getCompanyName()).isEqualTo("Career Track");
+        assertThat(dto.companyName()).isEqualTo("Career Track");
+    }
+
+    @Test
+    void saveDraft_recruiterTitle_returnedInsteadOfProfileCompany() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        when(requestRepo.save(any())).thenAnswer(invocation -> {
+            RecruitmentRequestEnt saved = invocation.getArgument(0);
+            saved.setId(requestId);
+            return saved;
+        });
+        stubPlaces();
+        profileCompany("Контур");
+
+        RecruitmentRequestDTO dto = service.saveDraft(draftWithTitle("Career Track"));
+
+        assertThat(savedRequest().getCompanyName()).isEqualTo("Career Track");
+        assertThat(dto.companyName()).isEqualTo("Career Track");
+    }
+
+    @Test
+    void update_recruiterTitle_returnedInsteadOfProfileCompany() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        RecruitmentRequestEnt request = openRequest();
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(request));
+        when(requestRepo.save(request)).thenReturn(request);
+        stubPlaces();
+        profileCompany("Контур");
+
+        RecruitmentRequestDTO dto = service.update(requestId, draftWithTitle("  Career Track  "));
+
+        assertThat(request.getCompanyName()).isEqualTo("Career Track");
+        assertThat(dto.companyName()).isEqualTo("Career Track");
+    }
+
+    @Test
+    void saveDraft_blankTitle_fallsBackToProfileCompany() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        when(requestRepo.save(any())).thenAnswer(invocation -> {
+            RecruitmentRequestEnt saved = invocation.getArgument(0);
+            saved.setId(requestId);
+            return saved;
+        });
+        stubPlaces();
+        profileCompany("Контур");
+
+        RecruitmentRequestDTO dto = service.saveDraft(draftWithTitle("  "));
+
+        assertThat(savedRequest().getCompanyName()).isNull();
+        assertThat(dto.companyName()).isEqualTo("Контур");
+    }
+
+    @Test
+    void publish_adminWithoutTitle_badRequest() {
+        UserEnt admin = new UserEnt();
+        admin.setRole(RoleEnum.ADMIN);
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(admin));
+        RecruitmentRequestEnt request = openRequest();
+        request.setRecruiterId(null);
+        request.setCompanyName(" ");
+        request.setStatus(RecruitmentRequestStatus.DRAFT);
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(request));
+
+        assertThatThrownBy(() -> service.publish(requestId))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("компани");
+        verify(requestRepo, never()).save(any());
     }
 
     @Test
@@ -251,6 +341,35 @@ class RecruitmentRequestServiceTest {
         assertThat(accepted.getStatus()).isEqualTo(RecruitmentResponseStatus.ACCEPTED);
         assertThat(waiting.getStatus()).isEqualTo(RecruitmentResponseStatus.PENDING);
         verify(requestRepo, never()).save(any());
+    }
+
+    private void stubPlaces() {
+        lenient().when(specialityRepo.findAllById(any())).thenReturn(List.of(mock(SpecialityEnt.class)));
+        lenient().when(cityRepo.findAllById(any())).thenReturn(List.of(mock(CityEnt.class)));
+    }
+
+    private void profileCompany(String name) {
+        RecruiterEnt card = new RecruiterEnt();
+        card.setCompanyName(name);
+        lenient().when(recruiterRepo.findById(recruiterId)).thenReturn(Optional.of(card));
+    }
+
+    private RecruitmentRequestEnt savedRequest() {
+        ArgumentCaptor<RecruitmentRequestEnt> captor = ArgumentCaptor.forClass(RecruitmentRequestEnt.class);
+        verify(requestRepo).save(captor.capture());
+        return captor.getValue();
+    }
+
+    private static SaveRecruitmentDraftReq draftWithTitle(String title) {
+        return new SaveRecruitmentDraftReq(
+                "задачи", "требования", "условия", 2, null, null, null, null, null, null,
+                List.of(1L), List.of(1L), title, null, null, null, null, null, null);
+    }
+
+    private static UpsertRecruitmentRequestReq requestWithTitle(String title) {
+        return new UpsertRecruitmentRequestReq(
+                "задачи", "требования", "условия", 2, null, null, null, null, null, null,
+                List.of(1L), List.of(1L), title, null, null, null, null, null, null);
     }
 
     private RecruitmentRequestEnt openRequest() {
