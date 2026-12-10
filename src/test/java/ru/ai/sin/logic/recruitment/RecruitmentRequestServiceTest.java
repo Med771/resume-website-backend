@@ -6,6 +6,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import ru.ai.sin.exception.models.BadRequestException;
 import ru.ai.sin.exception.models.ConflictException;
 import ru.ai.sin.exception.models.ForbiddenException;
@@ -24,6 +28,7 @@ import ru.ai.sin.logic.student.StudentEnt;
 import ru.ai.sin.logic.student.StudentRepo;
 import ru.ai.sin.logic.student.version.StudentProfileVersionService;
 import ru.ai.sin.logic.user.UserEnt;
+import ru.ai.sin.models.PageResponse;
 import ru.ai.sin.models.enums.AccountStatus;
 import ru.ai.sin.models.enums.RecruitmentRequestStatus;
 import ru.ai.sin.models.enums.RecruitmentResponseStatus;
@@ -203,7 +208,6 @@ class RecruitmentRequestServiceTest {
         RecruitmentRequestEnt request = openRequest();
         request.setStatus(RecruitmentRequestStatus.DRAFT);
         when(requestRepo.findById(requestId)).thenReturn(Optional.of(request));
-        when(profileVersions.hasPublishedVersion(studentId)).thenReturn(true);
 
         assertThatThrownBy(() -> service.getById(requestId))
                 .isInstanceOf(NotFoundException.class);
@@ -272,20 +276,41 @@ class RecruitmentRequestServiceTest {
     }
 
     @Test
-    void getById_studentWithoutPublishedVersion_forbidden() {
+    void getById_studentWithoutPublishedVersion_returnsOpenRequest() {
         when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(student(AccountStatus.PENDING_APPROVAL)));
         when(requestRepo.findById(requestId)).thenReturn(Optional.of(openRequest()));
+
+        assertThat(service.getById(requestId).status()).isEqualTo(RecruitmentRequestStatus.OPEN);
+        verify(profileVersions, never()).hasPublishedVersion(any());
+    }
+
+    @Test
+    void filter_studentWithoutPublishedVersion_seesOpenRequests() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(student(AccountStatus.PENDING_APPROVAL)));
+        when(requestRepo.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(openRequest())));
+
+        PageResponse<RecruitmentRequestDTO> page = service.filter(PageRequest.of(0, 20), null);
+
+        assertThat(page.data()).extracting(RecruitmentRequestDTO::id).containsExactly(requestId);
+        verify(profileVersions, never()).hasPublishedVersion(any());
+    }
+
+    @Test
+    void respond_withoutPublishedVersion_forbidden() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(student(AccountStatus.PENDING_APPROVAL)));
         when(profileVersions.hasPublishedVersion(studentId)).thenReturn(false);
 
-        assertThatThrownBy(() -> service.getById(requestId))
-                .isInstanceOf(ForbiddenException.class);
+        assertThatThrownBy(() -> service.respond(requestId))
+                .isInstanceOf(ForbiddenException.class)
+                .hasMessage("Отклик доступен после одобрения анкеты");
+        verify(responseRepo, never()).save(any());
     }
 
     @Test
     void getById_studentInRevision_allowedWhenApprovedVersionExists() {
         when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(student(AccountStatus.IN_REVISION)));
         when(requestRepo.findById(requestId)).thenReturn(Optional.of(openRequest()));
-        when(profileVersions.hasPublishedVersion(studentId)).thenReturn(true);
 
         assertThat(service.getById(requestId).status()).isEqualTo(RecruitmentRequestStatus.OPEN);
     }
@@ -296,7 +321,6 @@ class RecruitmentRequestServiceTest {
         RecruitmentRequestEnt request = openRequest();
         request.setPublishedTo(LocalDateTime.now().minusMinutes(1));
         when(requestRepo.findById(requestId)).thenReturn(Optional.of(request));
-        when(profileVersions.hasPublishedVersion(studentId)).thenReturn(true);
 
         assertThatThrownBy(() -> service.getById(requestId))
                 .isInstanceOf(NotFoundException.class);

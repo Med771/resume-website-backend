@@ -135,10 +135,7 @@ public class RecruitmentRequestService {
         var spec = switch (user.getRole()) {
             case ADMIN -> RecruitmentRequestSpecifications.forAdmin(status);
             case RECRUITER -> RecruitmentRequestSpecifications.forRecruiter(requireRecruiterId(user), status);
-            case STUDENT -> {
-                requirePublishedStudent(user);
-                yield RecruitmentRequestSpecifications.openInWindow(LocalDateTime.now());
-            }
+            case STUDENT -> RecruitmentRequestSpecifications.openInWindow(LocalDateTime.now());
         };
         PageRequest page = PageRequest.of(
                 pageable.getPageNumber(),
@@ -201,8 +198,10 @@ public class RecruitmentRequestService {
         UserEnt user = currentUser();
         RecruitmentRequestEnt entity = load(requestId);
         if (user.getRole() == RoleEnum.STUDENT) {
-            requirePublishedStudent(user);
             assertCanRead(user, entity);
+            if (user.getStudent() == null || user.getStudent().getId() == null) {
+                return List.of();
+            }
             return responseRepo.findByRecruitmentRequestIdAndStudentId(requestId, user.getStudent().getId())
                     .map(row -> List.of(toResponseDto(row)))
                     .orElseGet(List::of);
@@ -427,7 +426,6 @@ public class RecruitmentRequestService {
             return;
         }
         if (user.getRole() == RoleEnum.STUDENT) {
-            requirePublishedStudent(user);
             if (!visibleToStudent(entity, LocalDateTime.now())) {
                 throw new NotFoundException("Заявка не найдена");
             }
@@ -449,7 +447,7 @@ public class RecruitmentRequestService {
     private void requirePublishedStudent(UserEnt user) {
         if (user.getRole() != RoleEnum.STUDENT || user.getStudent() == null
                 || !profileVersions.hasPublishedVersion(user.getStudent().getId())) {
-            throw new ForbiddenException("Заявки доступны после одобрения анкеты");
+            throw new ForbiddenException("Отклик доступен после одобрения анкеты");
         }
     }
 

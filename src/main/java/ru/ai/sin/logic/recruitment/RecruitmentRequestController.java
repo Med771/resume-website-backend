@@ -50,7 +50,7 @@ public class RecruitmentRequestController {
         return ResponseEntity.status(HttpStatus.CREATED).body(recruitmentRequestService.saveDraft(req));
     }
 
-    @Operation(summary = "Список заявок", description = "Админ видит все. Работодатель — только свои. Студент с одобренной анкетой — открытые внутри окна публикации.")
+    @Operation(summary = "Список заявок", description = "Админ видит все. Работодатель — только свои. Студент — открытые внутри окна публикации, одобрение анкеты не требуется.")
     @PostMapping("/filter")
     @PreAuthorize("hasAnyRole('STUDENT', 'RECRUITER', 'ADMIN')")
     public ResponseEntity<PageResponse<RecruitmentRequestDTO>> filter(
@@ -98,7 +98,7 @@ public class RecruitmentRequestController {
         recruitmentRequestService.archive(id);
     }
 
-    @Operation(summary = "Откликнуться", description = "Один раз. Нужна хотя бы одна одобренная версия анкеты.")
+    @Operation(summary = "Откликнуться", description = "Один раз. Отклик доступен после одобрения анкеты.")
     @PostMapping("/{id}/responses")
     @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<RecruitmentResponseDTO> respond(@PathVariable UUID id) {
