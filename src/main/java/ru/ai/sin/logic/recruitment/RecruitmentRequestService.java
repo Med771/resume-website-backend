@@ -31,6 +31,7 @@ import ru.ai.sin.models.enums.RecruitmentResponseStatus;
 import ru.ai.sin.models.enums.RoleEnum;
 import ru.ai.sin.tools.UserTools;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
@@ -114,7 +115,7 @@ public class RecruitmentRequestService {
         if (entity.getPublishedFrom() == null) {
             entity.setPublishedFrom(LocalDateTime.now());
         }
-        assertPublicationWindow(entity.getPublishedFrom(), entity.getPublishedTo());
+        assertPublicationWindow(entity.getPublishedFrom(), entity.getPublishedTo(), null);
         entity.setStatus(RecruitmentRequestStatus.OPEN);
         return toDto(requestRepo.save(entity));
     }
@@ -274,7 +275,7 @@ public class RecruitmentRequestService {
     }
 
     private void applyFields(RecruitmentRequestEnt entity, SaveRecruitmentDraftReq req) {
-        assertPublicationWindow(req.publishedFrom(), req.publishedTo());
+        assertPublicationWindow(req.publishedFrom(), req.publishedTo(), entity.getPublishedFrom());
         if (req.studentCount() != null && req.studentCount() < 1) {
             throw new BadRequestException("Число студентов должно быть не меньше 1");
         }
@@ -332,9 +333,24 @@ public class RecruitmentRequestService {
         }
     }
 
-    private static void assertPublicationWindow(LocalDateTime publishedFrom, LocalDateTime publishedTo) {
+    private static void assertPublicationWindow(
+            LocalDateTime publishedFrom,
+            LocalDateTime publishedTo,
+            LocalDateTime unchangedFrom
+    ) {
         if (publishedFrom != null && publishedTo != null && !publishedTo.isAfter(publishedFrom)) {
             throw new BadRequestException("Конец публикации должен быть позже начала");
+        }
+        if (publishedFrom == null || publishedFrom.equals(unchangedFrom)) {
+            return;
+        }
+        LocalDate day = publishedFrom.toLocalDate();
+        LocalDate today = LocalDate.now();
+        if (day.isBefore(today)) {
+            throw new BadRequestException("Дата начала публикации не может быть раньше текущего дня");
+        }
+        if (day.isAfter(today.plusYears(1))) {
+            throw new BadRequestException("Дата начала публикации не может быть позже чем через год");
         }
     }
 
@@ -535,6 +551,9 @@ public class RecruitmentRequestService {
                 speciality = student.getSpeciality().getName();
             }
         }
+        LocalDateTime createdAt = response.getTimestamps() == null
+                ? null
+                : response.getTimestamps().getCreatedAt();
         return new RecruitmentResponseDTO(
                 response.getId(),
                 response.getRecruitmentRequestId(),
@@ -542,6 +561,7 @@ public class RecruitmentRequestService {
                 firstName,
                 lastName,
                 speciality,
-                response.getStatus());
+                response.getStatus(),
+                createdAt);
     }
 }

@@ -30,6 +30,7 @@ import ru.ai.sin.models.enums.RecruitmentResponseStatus;
 import ru.ai.sin.models.enums.RoleEnum;
 import ru.ai.sin.tools.UserTools;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -302,6 +303,88 @@ class RecruitmentRequestServiceTest {
     }
 
     @Test
+    void respond_returnsCreatedAt() {
+        LocalDateTime createdAt = LocalDateTime.of(2026, 12, 10, 11, 15);
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(student(AccountStatus.APPROVED)));
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(openRequest()));
+        when(profileVersions.hasPublishedVersion(studentId)).thenReturn(true);
+        when(responseRepo.existsByRecruitmentRequestIdAndStudentId(requestId, studentId)).thenReturn(false);
+        when(responseRepo.save(any())).thenAnswer(invocation -> {
+            RecruitmentResponseEnt saved = invocation.getArgument(0);
+            saved.setId(responseId);
+            saved.getTimestamps().setCreatedAt(createdAt);
+            return saved;
+        });
+
+        assertThat(service.respond(requestId).createdAt()).isEqualTo(createdAt);
+    }
+
+    @Test
+    void saveDraft_startYesterday_badRequest() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+
+        assertThatThrownBy(() -> service.saveDraft(draftWithWindow(LocalDate.now().minusDays(1).atStartOfDay(), null)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Дата начала публикации не может быть раньше текущего дня");
+        verify(requestRepo, never()).save(any());
+    }
+
+    @Test
+    void saveDraft_startTodayAndInOneYear_persists() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        when(requestRepo.save(any())).thenAnswer(invocation -> {
+            RecruitmentRequestEnt saved = invocation.getArgument(0);
+            saved.setId(requestId);
+            return saved;
+        });
+        LocalDateTime today = LocalDate.now().atStartOfDay();
+        LocalDateTime inOneYear = LocalDate.now().plusYears(1).atTime(23, 59);
+
+        assertThat(service.saveDraft(draftWithWindow(today, null)).publishedFrom()).isEqualTo(today);
+        assertThat(service.saveDraft(draftWithWindow(inOneYear, null)).publishedFrom()).isEqualTo(inOneYear);
+    }
+
+    @Test
+    void saveDraft_startDayAfterOneYear_badRequest() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        LocalDateTime tooLate = LocalDate.now().plusYears(1).plusDays(1).atStartOfDay();
+
+        assertThatThrownBy(() -> service.saveDraft(draftWithWindow(tooLate, null)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Дата начала публикации не может быть позже чем через год");
+        verify(requestRepo, never()).save(any());
+    }
+
+    @Test
+    void saveDraft_endNotAfterStart_badRequest() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        LocalDateTime start = LocalDate.now().atTime(12, 0);
+
+        assertThatThrownBy(() -> service.saveDraft(draftWithWindow(start, start)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Конец публикации должен быть позже начала");
+        verify(requestRepo, never()).save(any());
+    }
+
+    @Test
+    void update_unchangedPastStart_keepsIt() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        LocalDateTime past = LocalDate.now().minusDays(2).atTime(10, 0);
+        RecruitmentRequestEnt request = openRequest();
+        request.setPublishedFrom(past);
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(request));
+        when(requestRepo.save(request)).thenReturn(request);
+        stubPlaces();
+
+        service.update(requestId, new SaveRecruitmentDraftReq(
+                "задачи", "требования", "условия", 2, null, null, null, null,
+                past, null,
+                List.of(1L), List.of(1L), null, null, null, null, null, null, null));
+
+        assertThat(request.getPublishedFrom()).isEqualTo(past);
+    }
+
+    @Test
     void respond_duplicate_conflict() {
         when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(student(AccountStatus.APPROVED)));
         when(requestRepo.findById(requestId)).thenReturn(Optional.of(openRequest()));
@@ -358,6 +441,12 @@ class RecruitmentRequestServiceTest {
         ArgumentCaptor<RecruitmentRequestEnt> captor = ArgumentCaptor.forClass(RecruitmentRequestEnt.class);
         verify(requestRepo).save(captor.capture());
         return captor.getValue();
+    }
+
+    private static SaveRecruitmentDraftReq draftWithWindow(LocalDateTime publishedFrom, LocalDateTime publishedTo) {
+        return new SaveRecruitmentDraftReq(
+                null, null, null, null, null, null, null, null, publishedFrom, publishedTo,
+                null, null, null, null, null, null, null, null, null);
     }
 
     private static SaveRecruitmentDraftReq draftWithTitle(String title) {
