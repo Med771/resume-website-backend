@@ -98,6 +98,14 @@ public class RecruitmentRequestController {
         recruitmentRequestService.archive(id);
     }
 
+    @Operation(summary = "Удалить заявку", description = "Статус DELETED. Заявка скрыта от всех, кроме админа. Это не архив.")
+    @PostMapping("/{id}/delete")
+    @PreAuthorize("hasAnyRole('RECRUITER', 'ADMIN')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable UUID id) {
+        recruitmentRequestService.delete(id);
+    }
+
     @Operation(summary = "Откликнуться", description = "Один раз. Отклик доступен после одобрения анкеты.")
     @PostMapping("/{id}/responses")
     @PreAuthorize("hasRole('STUDENT')")

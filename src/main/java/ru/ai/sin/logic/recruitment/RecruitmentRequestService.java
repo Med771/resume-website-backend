@@ -86,6 +86,7 @@ public class RecruitmentRequestService {
         SaveRecruitmentDraftReq body = req == null ? emptyDraft() : req;
         RecruitmentRequestEnt entity = load(id);
         requireOwnerOrAdmin(user, entity);
+        rejectIfDeleted(entity);
         if (entity.getStatus() == RecruitmentRequestStatus.ARCHIVED) {
             throw new BadRequestException("Архивную заявку нельзя менять");
         }
@@ -108,6 +109,7 @@ public class RecruitmentRequestService {
         UserEnt user = currentUser();
         RecruitmentRequestEnt entity = load(id);
         requireOwnerOrAdmin(user, entity);
+        rejectIfDeleted(entity);
         if (entity.getStatus() != RecruitmentRequestStatus.DRAFT) {
             throw new BadRequestException("Опубликовать можно только черновик");
         }
@@ -155,6 +157,7 @@ public class RecruitmentRequestService {
         UserEnt user = currentUser();
         RecruitmentRequestEnt entity = load(id);
         requireOwnerOrAdmin(user, entity);
+        rejectIfDeleted(entity);
         if (entity.getStatus() != RecruitmentRequestStatus.OPEN) {
             throw new BadRequestException("Закрыть можно только открытую заявку");
         }
@@ -167,10 +170,23 @@ public class RecruitmentRequestService {
         UserEnt user = currentUser();
         RecruitmentRequestEnt entity = load(id);
         requireOwnerOrAdmin(user, entity);
+        rejectIfDeleted(entity);
         if (entity.getStatus() == RecruitmentRequestStatus.ARCHIVED) {
             throw new BadRequestException("Заявка уже в архиве");
         }
         entity.setStatus(RecruitmentRequestStatus.ARCHIVED);
+        requestRepo.save(entity);
+    }
+
+    @Transactional
+    public void delete(UUID id) {
+        UserEnt user = currentUser();
+        RecruitmentRequestEnt entity = load(id);
+        requireOwnerOrAdmin(user, entity);
+        if (entity.getStatus() == RecruitmentRequestStatus.DELETED) {
+            throw new BadRequestException("Заявка уже удалена");
+        }
+        entity.setStatus(RecruitmentRequestStatus.DELETED);
         requestRepo.save(entity);
     }
 
@@ -419,6 +435,9 @@ public class RecruitmentRequestService {
         if (user.getRole() == RoleEnum.ADMIN) {
             return;
         }
+        if (entity.getStatus() == RecruitmentRequestStatus.DELETED) {
+            throw new NotFoundException("Заявка не найдена");
+        }
         if (user.getRole() == RoleEnum.RECRUITER) {
             if (!requireRecruiterId(user).equals(entity.getRecruiterId())) {
                 throw new NotFoundException("Заявка не найдена");
@@ -435,6 +454,9 @@ public class RecruitmentRequestService {
     }
 
     private void requireOwnerOrAdmin(UserEnt user, RecruitmentRequestEnt entity) {
+        if (entity.getStatus() == RecruitmentRequestStatus.DELETED && user.getRole() != RoleEnum.ADMIN) {
+            throw new NotFoundException("Заявка не найдена");
+        }
         if (user.getRole() == RoleEnum.ADMIN) {
             return;
         }
@@ -442,6 +464,12 @@ public class RecruitmentRequestService {
             return;
         }
         throw new NotFoundException("Заявка не найдена");
+    }
+
+    private static void rejectIfDeleted(RecruitmentRequestEnt entity) {
+        if (entity.getStatus() == RecruitmentRequestStatus.DELETED) {
+            throw new BadRequestException("Удалённую заявку нельзя менять");
+        }
     }
 
     private void requirePublishedStudent(UserEnt user) {

@@ -1,5 +1,10 @@
 package ru.ai.sin.logic.recruitment;
 
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.CriteriaQuery;
+import jakarta.persistence.criteria.Path;
+import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -15,6 +20,7 @@ import ru.ai.sin.exception.models.ConflictException;
 import ru.ai.sin.exception.models.ForbiddenException;
 import ru.ai.sin.exception.models.NotFoundException;
 import ru.ai.sin.logic.city.CityEnt;
+import ru.ai.sin.logic.recruitment.dto.FilterRecruitmentRequestReq;
 import ru.ai.sin.logic.recruitment.dto.RecruitmentRequestDTO;
 import ru.ai.sin.logic.recruitment.dto.SaveRecruitmentDraftReq;
 import ru.ai.sin.logic.recruitment.dto.UpsertRecruitmentRequestReq;
@@ -47,6 +53,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -294,6 +301,98 @@ class RecruitmentRequestServiceTest {
 
         assertThat(page.data()).extracting(RecruitmentRequestDTO::id).containsExactly(requestId);
         verify(profileVersions, never()).hasPublishedVersion(any());
+    }
+
+    @Test
+    void delete_ownerMarksDeletedAndHidesIt() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        RecruitmentRequestEnt request = openRequest();
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(request));
+        when(requestRepo.save(request)).thenReturn(request);
+
+        service.delete(requestId);
+
+        assertThat(request.getStatus()).isEqualTo(RecruitmentRequestStatus.DELETED);
+        assertThatThrownBy(() -> service.getById(requestId)).isInstanceOf(NotFoundException.class);
+
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(student(AccountStatus.APPROVED)));
+        assertThatThrownBy(() -> service.getById(requestId)).isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    void filter_recruiterOmitsDeleted() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        when(requestRepo.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        assertThat(service.filter(PageRequest.of(0, 20), null).data()).isEmpty();
+        assertThat(service.filter(PageRequest.of(0, 20), new FilterRecruitmentRequestReq(RecruitmentRequestStatus.DELETED)).data())
+                .isEmpty();
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Specification<RecruitmentRequestEnt>> captor = ArgumentCaptor.forClass(Specification.class);
+        verify(requestRepo, times(2)).findAll(captor.capture(), any(Pageable.class));
+
+        @SuppressWarnings("unchecked")
+        Root<RecruitmentRequestEnt> root = mock(Root.class);
+        @SuppressWarnings("unchecked")
+        Path<Object> status = mock(Path.class);
+        @SuppressWarnings("unchecked")
+        Path<Object> owner = mock(Path.class);
+        when(root.get("status")).thenReturn(status);
+        when(root.get("recruiterId")).thenReturn(owner);
+        CriteriaBuilder criteria = mock(CriteriaBuilder.class);
+        Predicate own = mock(Predicate.class);
+        Predicate notDeleted = mock(Predicate.class);
+        Predicate visible = mock(Predicate.class);
+        Predicate nothing = mock(Predicate.class);
+        when(criteria.equal(owner, recruiterId)).thenReturn(own);
+        when(criteria.notEqual(status, RecruitmentRequestStatus.DELETED)).thenReturn(notDeleted);
+        when(criteria.and(own, notDeleted)).thenReturn(visible);
+        when(criteria.disjunction()).thenReturn(nothing);
+        CriteriaQuery<?> query = mock(CriteriaQuery.class);
+
+        assertThat(captor.getAllValues().get(0).toPredicate(root, query, criteria)).isSameAs(visible);
+        assertThat(captor.getAllValues().get(1).toPredicate(root, query, criteria)).isSameAs(nothing);
+    }
+
+    @Test
+    void getById_adminSeesDeleted() {
+        UserEnt admin = new UserEnt();
+        admin.setRole(RoleEnum.ADMIN);
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(admin));
+        RecruitmentRequestEnt request = openRequest();
+        request.setStatus(RecruitmentRequestStatus.DELETED);
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(request));
+        when(requestRepo.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(request)));
+
+        assertThat(service.getById(requestId).status()).isEqualTo(RecruitmentRequestStatus.DELETED);
+        assertThat(service.filter(PageRequest.of(0, 20), null).data())
+                .extracting(RecruitmentRequestDTO::status)
+                .containsExactly(RecruitmentRequestStatus.DELETED);
+    }
+
+    @Test
+    void deleteAgainAndArchive_deletedStaysHidden() {
+        UserEnt admin = new UserEnt();
+        admin.setRole(RoleEnum.ADMIN);
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(admin));
+        RecruitmentRequestEnt request = openRequest();
+        request.setStatus(RecruitmentRequestStatus.DELETED);
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(request));
+
+        assertThatThrownBy(() -> service.delete(requestId))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Заявка уже удалена");
+        assertThatThrownBy(() -> service.archive(requestId))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Удалённую заявку нельзя менять");
+        assertThat(request.getStatus()).isEqualTo(RecruitmentRequestStatus.DELETED);
+        verify(requestRepo, never()).save(any());
+
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        assertThatThrownBy(() -> service.getById(requestId)).isInstanceOf(NotFoundException.class);
     }
 
     @Test

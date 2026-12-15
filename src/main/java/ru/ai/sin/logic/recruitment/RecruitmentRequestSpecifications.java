@@ -19,11 +19,15 @@ public final class RecruitmentRequestSpecifications {
 
     public static Specification<RecruitmentRequestEnt> forRecruiter(UUID recruiterId, RecruitmentRequestStatus status) {
         return (root, query, cb) -> {
-            var own = cb.equal(root.get("recruiterId"), recruiterId);
-            if (status == null) {
-                return own;
+            if (status == RecruitmentRequestStatus.DELETED) {
+                return cb.disjunction();
             }
-            return cb.and(own, cb.equal(root.get("status"), status));
+            var own = cb.equal(root.get("recruiterId"), recruiterId);
+            var notDeleted = cb.notEqual(root.get("status"), RecruitmentRequestStatus.DELETED);
+            if (status == null) {
+                return cb.and(own, notDeleted);
+            }
+            return cb.and(own, notDeleted, cb.equal(root.get("status"), status));
         };
     }
 
