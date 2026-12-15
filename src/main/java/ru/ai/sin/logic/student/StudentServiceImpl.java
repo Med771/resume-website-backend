@@ -438,7 +438,9 @@ public class StudentServiceImpl implements StudentService {
         if (status != AccountStatus.PENDING_APPROVAL) {
             user.setAccountStatus(AccountStatus.PENDING_APPROVAL);
             userRepo.save(user);
-            user.getStudent().setCatalogVisible(false);
+            if (!profileVersions.hasPublishedVersion(user.getStudent().getId())) {
+                user.getStudent().setCatalogVisible(false);
+            }
             user.getStudent().setRejectionReason(null);
             user.getStudent().setRejectionComment(null);
         }

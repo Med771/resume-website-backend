@@ -307,6 +307,42 @@ class StudentServiceImplPatchMeTest {
     }
 
     @Test
+    void submitForReview_withPublishedVersion_keepsCatalogVisible() {
+        StudentEnt studentEnt = new StudentEnt();
+        studentEnt.setId(ID);
+        studentEnt.setCatalogVisible(true);
+        UserEnt user = pendingStudent(studentEnt);
+        user.setAccountStatus(AccountStatus.IN_REVISION);
+        when(securityHelper.getCurrentUsername()).thenReturn("stu");
+        when(userRepo.findByUsernameFetchingLinks("stu")).thenReturn(Optional.of(user));
+        when(profileVersions.hasPublishedVersion(ID)).thenReturn(true);
+        when(profileVersions.hasUnpublished(ID)).thenReturn(true);
+
+        studentService.submitForReview();
+
+        assertThat(user.getAccountStatus()).isEqualTo(AccountStatus.PENDING_APPROVAL);
+        assertThat(studentEnt.isCatalogVisible()).isTrue();
+    }
+
+    @Test
+    void submitForReview_withoutPublishedVersion_hidesCard() {
+        StudentEnt studentEnt = new StudentEnt();
+        studentEnt.setId(ID);
+        studentEnt.setCatalogVisible(true);
+        UserEnt user = pendingStudent(studentEnt);
+        user.setAccountStatus(AccountStatus.IN_REVISION);
+        when(securityHelper.getCurrentUsername()).thenReturn("stu");
+        when(userRepo.findByUsernameFetchingLinks("stu")).thenReturn(Optional.of(user));
+        when(profileVersions.hasPublishedVersion(ID)).thenReturn(false);
+        when(profileCommunicationGateService.evaluateForCurrentUser())
+                .thenReturn(new CommunicationReadinessRes(true, List.of()));
+
+        studentService.submitForReview();
+
+        assertThat(studentEnt.isCatalogVisible()).isFalse();
+    }
+
+    @Test
     void submitForReview_approvedWithoutDraft_isBadRequest() {
         StudentEnt studentEnt = new StudentEnt();
         studentEnt.setId(ID);
@@ -452,7 +488,7 @@ class StudentServiceImplPatchMeTest {
     }
 
     private void useRealReviewState() {
-        StudentReviewState real = new StudentReviewState(userRepo, securityHelper);
+        StudentReviewState real = new StudentReviewState(userRepo, securityHelper, profileVersions);
         doAnswer(invocation -> {
             real.onStudentSelfEdit(invocation.getArgument(0));
             return null;
