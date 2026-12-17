@@ -38,4 +38,22 @@ public final class RecruitmentRequestSpecifications {
                 cb.or(cb.isNull(root.get("publishedTo")), cb.greaterThanOrEqualTo(root.get("publishedTo"), now))
         );
     }
+
+    public static Specification<RecruitmentRequestEnt> closedRespondedBy(UUID studentId) {
+        return (root, query, cb) -> {
+            var responses = query.subquery(Integer.class);
+            var response = responses.from(RecruitmentResponseEnt.class);
+            responses.select(cb.literal(1));
+            responses.where(
+                    cb.equal(response.get("recruitmentRequestId"), root.get("id")),
+                    cb.equal(response.get("studentId"), studentId));
+            return cb.and(
+                    cb.equal(root.get("status"), RecruitmentRequestStatus.CLOSED),
+                    cb.exists(responses));
+        };
+    }
+
+    public static Specification<RecruitmentRequestEnt> matchNone() {
+        return (root, query, cb) -> cb.disjunction();
+    }
 }

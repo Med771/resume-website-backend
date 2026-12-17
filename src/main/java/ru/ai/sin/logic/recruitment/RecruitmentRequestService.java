@@ -137,7 +137,7 @@ public class RecruitmentRequestService {
         var spec = switch (user.getRole()) {
             case ADMIN -> RecruitmentRequestSpecifications.forAdmin(status);
             case RECRUITER -> RecruitmentRequestSpecifications.forRecruiter(requireRecruiterId(user), status);
-            case STUDENT -> RecruitmentRequestSpecifications.openInWindow(LocalDateTime.now());
+            case STUDENT -> studentList(user, status);
         };
         PageRequest page = PageRequest.of(
                 pageable.getPageNumber(),
@@ -445,10 +445,10 @@ public class RecruitmentRequestService {
             return;
         }
         if (user.getRole() == RoleEnum.STUDENT) {
-            if (!visibleToStudent(entity, LocalDateTime.now())) {
-                throw new NotFoundException("Заявка не найдена");
+            if (visibleToStudent(entity, LocalDateTime.now()) || closedAndResponded(user, entity)) {
+                return;
             }
-            return;
+            throw new NotFoundException("Заявка не найдена");
         }
         throw new ForbiddenException("Нет доступа к заявке");
     }
@@ -477,6 +477,33 @@ public class RecruitmentRequestService {
                 || !profileVersions.hasPublishedVersion(user.getStudent().getId())) {
             throw new ForbiddenException("Отклик доступен после одобрения анкеты");
         }
+    }
+
+    private org.springframework.data.jpa.domain.Specification<RecruitmentRequestEnt> studentList(
+            UserEnt user,
+            RecruitmentRequestStatus status
+    ) {
+        if (status == null || status == RecruitmentRequestStatus.OPEN) {
+            return RecruitmentRequestSpecifications.openInWindow(LocalDateTime.now());
+        }
+        if (status == RecruitmentRequestStatus.CLOSED) {
+            UUID studentId = user.getStudent() == null ? null : user.getStudent().getId();
+            if (studentId == null) {
+                return RecruitmentRequestSpecifications.matchNone();
+            }
+            return RecruitmentRequestSpecifications.closedRespondedBy(studentId);
+        }
+        return RecruitmentRequestSpecifications.matchNone();
+    }
+
+    private boolean closedAndResponded(UserEnt user, RecruitmentRequestEnt entity) {
+        if (entity.getStatus() != RecruitmentRequestStatus.CLOSED
+                || user.getStudent() == null
+                || user.getStudent().getId() == null) {
+            return false;
+        }
+        return responseRepo.existsByRecruitmentRequestIdAndStudentId(
+                entity.getId(), user.getStudent().getId());
     }
 
     private static boolean visibleToStudent(RecruitmentRequestEnt entity, LocalDateTime now) {

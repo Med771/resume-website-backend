@@ -5,6 +5,7 @@ import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -22,6 +23,7 @@ import ru.ai.sin.exception.models.NotFoundException;
 import ru.ai.sin.logic.city.CityEnt;
 import ru.ai.sin.logic.recruitment.dto.FilterRecruitmentRequestReq;
 import ru.ai.sin.logic.recruitment.dto.RecruitmentRequestDTO;
+import ru.ai.sin.logic.recruitment.dto.RecruitmentResponseDTO;
 import ru.ai.sin.logic.recruitment.dto.SaveRecruitmentDraftReq;
 import ru.ai.sin.logic.recruitment.dto.UpsertRecruitmentRequestReq;
 import ru.ai.sin.logic.skill.SkillRepo;
@@ -50,6 +52,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -92,6 +95,8 @@ class RecruitmentRequestServiceTest {
     private final UUID otherRecruiterId = UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
     private final UUID studentId = UUID.fromString("dddddddd-dddd-dddd-dddd-dddddddddddd");
     private final UUID responseId = UUID.fromString("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
+    private Predicate openWindow;
+    private Predicate closedForResponder;
 
     @BeforeEach
     void setUp() {
@@ -301,6 +306,80 @@ class RecruitmentRequestServiceTest {
 
         assertThat(page.data()).extracting(RecruitmentRequestDTO::id).containsExactly(requestId);
         verify(profileVersions, never()).hasPublishedVersion(any());
+    }
+
+    @Test
+    void filter_studentWithoutStatus_keepsOpenWindow() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(student(AccountStatus.APPROVED)));
+        when(requestRepo.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(openRequest())));
+
+        service.filter(PageRequest.of(0, 20), null);
+
+        assertThat(capturedStudentSpec().toPredicate(requestRoot(), mock(CriteriaQuery.class), openWindowCriteria()))
+                .isSameAs(openWindow);
+    }
+
+    @Test
+    void filter_studentClosed_onlyRequestsTheyRespondedTo() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(student(AccountStatus.APPROVED)));
+        RecruitmentRequestEnt closed = openRequest();
+        closed.setStatus(RecruitmentRequestStatus.CLOSED);
+        when(requestRepo.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(closed)));
+
+        PageResponse<RecruitmentRequestDTO> page = service.filter(
+                PageRequest.of(0, 20), new FilterRecruitmentRequestReq(RecruitmentRequestStatus.CLOSED));
+
+        assertThat(page.data()).extracting(RecruitmentRequestDTO::status)
+                .containsExactly(RecruitmentRequestStatus.CLOSED);
+        assertThat(capturedStudentSpec().toPredicate(requestRoot(), closedQuery(), closedCriteria()))
+                .isSameAs(closedForResponder);
+    }
+
+    @Test
+    void getById_closedWithResponse_returnsCardAndOwnResponse() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(student(AccountStatus.APPROVED)));
+        RecruitmentRequestEnt closed = openRequest();
+        closed.setStatus(RecruitmentRequestStatus.CLOSED);
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(closed));
+        when(responseRepo.existsByRecruitmentRequestIdAndStudentId(requestId, studentId)).thenReturn(true);
+        RecruitmentResponseEnt own = response(responseId);
+        own.getTimestamps().setCreatedAt(LocalDateTime.of(2026, 12, 10, 12, 0));
+        when(responseRepo.findByRecruitmentRequestIdAndStudentId(requestId, studentId)).thenReturn(Optional.of(own));
+
+        assertThat(service.getById(requestId).status()).isEqualTo(RecruitmentRequestStatus.CLOSED);
+        assertThat(service.listResponses(requestId)).extracting(RecruitmentResponseDTO::createdAt)
+                .containsExactly(own.getTimestamps().getCreatedAt());
+    }
+
+    @Test
+    void getById_closedWithoutResponse_notFoundAndAbsentFromClosedList() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(student(AccountStatus.APPROVED)));
+        RecruitmentRequestEnt closed = openRequest();
+        closed.setStatus(RecruitmentRequestStatus.CLOSED);
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(closed));
+        when(responseRepo.existsByRecruitmentRequestIdAndStudentId(requestId, studentId)).thenReturn(false);
+        when(requestRepo.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        assertThatThrownBy(() -> service.getById(requestId)).isInstanceOf(NotFoundException.class);
+        assertThat(service.filter(PageRequest.of(0, 20), new FilterRecruitmentRequestReq(RecruitmentRequestStatus.CLOSED)).data())
+                .isEmpty();
+        assertThat(capturedStudentSpec().toPredicate(requestRoot(), closedQuery(), closedCriteria()))
+                .isSameAs(closedForResponder);
+    }
+
+    @Test
+    void respond_closed_notFound() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(student(AccountStatus.APPROVED)));
+        when(profileVersions.hasPublishedVersion(studentId)).thenReturn(true);
+        RecruitmentRequestEnt closed = openRequest();
+        closed.setStatus(RecruitmentRequestStatus.CLOSED);
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(closed));
+
+        assertThatThrownBy(() -> service.respond(requestId)).isInstanceOf(NotFoundException.class);
+        verify(responseRepo, never()).save(any());
     }
 
     @Test
@@ -547,6 +626,59 @@ class RecruitmentRequestServiceTest {
         assertThat(accepted.getStatus()).isEqualTo(RecruitmentResponseStatus.ACCEPTED);
         assertThat(waiting.getStatus()).isEqualTo(RecruitmentResponseStatus.PENDING);
         verify(requestRepo, never()).save(any());
+    }
+
+    private Specification<RecruitmentRequestEnt> capturedStudentSpec() {
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Specification<RecruitmentRequestEnt>> captor = ArgumentCaptor.forClass(Specification.class);
+        verify(requestRepo).findAll(captor.capture(), any(Pageable.class));
+        return captor.getValue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private Root<RecruitmentRequestEnt> requestRoot() {
+        Root<RecruitmentRequestEnt> root = mock(Root.class);
+        when(root.get(any(String.class))).thenAnswer(invocation -> mock(Path.class));
+        return root;
+    }
+
+    @SuppressWarnings("unchecked")
+    private CriteriaBuilder openWindowCriteria() {
+        CriteriaBuilder criteria = mock(CriteriaBuilder.class);
+        Predicate open = mock(Predicate.class);
+        openWindow = mock(Predicate.class);
+        when(criteria.equal(any(), eq(RecruitmentRequestStatus.OPEN))).thenReturn(open);
+        when(criteria.isNull(any())).thenReturn(mock(Predicate.class));
+        when(criteria.or(any(), any())).thenReturn(mock(Predicate.class));
+        when(criteria.lessThanOrEqualTo(any(), any(LocalDateTime.class))).thenReturn(mock(Predicate.class));
+        when(criteria.greaterThanOrEqualTo(any(), any(LocalDateTime.class))).thenReturn(mock(Predicate.class));
+        when(criteria.and(any(), any(), any())).thenReturn(openWindow);
+        return criteria;
+    }
+
+    @SuppressWarnings("unchecked")
+    private CriteriaQuery<Integer> closedQuery() {
+        CriteriaQuery<Integer> query = mock(CriteriaQuery.class);
+        Subquery<Integer> responses = mock(Subquery.class);
+        Root<RecruitmentResponseEnt> response = mock(Root.class);
+        when(query.subquery(Integer.class)).thenReturn(responses);
+        when(responses.from(RecruitmentResponseEnt.class)).thenReturn(response);
+        when(response.get(any(String.class))).thenAnswer(invocation -> mock(Path.class));
+        return query;
+    }
+
+    @SuppressWarnings("unchecked")
+    private CriteriaBuilder closedCriteria() {
+        CriteriaBuilder criteria = mock(CriteriaBuilder.class);
+        Predicate closed = mock(Predicate.class);
+        Predicate exists = mock(Predicate.class);
+        closedForResponder = mock(Predicate.class);
+        lenient().doReturn(mock(jakarta.persistence.criteria.Expression.class)).when(criteria).literal(1);
+        lenient().doReturn(mock(Predicate.class)).when(criteria).equal(any(), any());
+        lenient().doReturn(closed).when(criteria).equal(any(), eq(RecruitmentRequestStatus.CLOSED));
+        lenient().doReturn(exists).when(criteria).exists(any());
+        lenient().doReturn(closedForResponder).when(criteria).and(closed, exists);
+        return criteria;
     }
 
     private void stubPlaces() {
