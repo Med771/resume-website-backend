@@ -12,7 +12,7 @@
 
 `POST /recruitment-requests/{id}/publish` только из `DRAFT`. Если `publishedFrom` пустой, ставится текущее время. `publishedTo` `null` значит бессрочно. Конец должен быть позже начала. Начало — от текущего дня до дня ровно через год; в отклике `createdAt` — момент отклика.
 
-Навыки — несколько id из справочника студента, можно не передавать. `paid` по умолчанию `false`. Зарплата в рублях хранится только при `paid=true`, иначе стирается. `paperwork`: `SELF_EMPLOYED` (СМЗ/ИП), `LABOR_CODE` (ТК РФ), `OTHER`. `engagement`: `FULL_TIME`, `PART_TIME`, `PROJECT_WORK`, `OTHER`; пусто значит любой. `weeklyLoad`: `UP_TO_10`, `H10_TO_19`, `H20_TO_39`, `H40_PLUS`. Эти поля на публикации не обязательны.
+Навыки — несколько id из справочника студента, можно не передавать. `paid` по умолчанию `false`. Зарплата в рублях хранится только при `paid=true`, иначе стирается. `payPeriod` — `HOUR`, `DAY`, `MONTH` или `PROJECT`; `salaryTax` — `GROSS` или `NET`. Старые `paid` и `salary` не меняются. `paperwork`: `SELF_EMPLOYED` (СМЗ/ИП), `LABOR_CODE` (ТК РФ), `OTHER`. `engagement`: `FULL_TIME`, `PART_TIME`, `PROJECT_WORK`, `OTHER`; пусто значит любой. `weeklyLoad`: `UP_TO_10`, `H10_TO_19`, `H20_TO_39`, `H40_PLUS`. Эти поля на публикации не обязательны.
 
 `cooperationFormat` остаётся типом заявки: `SEMESTER_PROJECT` проект, `SUMMER_PRACTICE` практика, `INTERNSHIP` стажировка, `VACANCY` вакансия.
 

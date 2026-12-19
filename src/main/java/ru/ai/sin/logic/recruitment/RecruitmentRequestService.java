@@ -26,6 +26,9 @@ import ru.ai.sin.logic.student.version.StudentProfileVersionService;
 import ru.ai.sin.logic.user.UserEnt;
 import ru.ai.sin.models.PageResponse;
 import ru.ai.sin.models.enums.AccountStatus;
+import ru.ai.sin.models.enums.CooperationFormat;
+import ru.ai.sin.models.enums.RecruitmentEngagement;
+import ru.ai.sin.models.enums.RecruitmentPayPeriod;
 import ru.ai.sin.models.enums.RecruitmentRequestStatus;
 import ru.ai.sin.models.enums.RecruitmentResponseStatus;
 import ru.ai.sin.models.enums.RoleEnum;
@@ -295,12 +298,14 @@ public class RecruitmentRequestService {
                 req.paperwork(),
                 req.engagement(),
                 req.weeklyLoad(),
-                req.cityDoesNotMatter());
+                req.cityDoesNotMatter(),
+                req.payPeriod(),
+                req.salaryTax());
     }
 
     private static SaveRecruitmentDraftReq emptyDraft() {
         return new SaveRecruitmentDraftReq(
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private void applyFields(RecruitmentRequestEnt entity, SaveRecruitmentDraftReq req) {
@@ -328,6 +333,18 @@ public class RecruitmentRequestService {
         entity.setEngagement(req.engagement());
         entity.setWeeklyLoad(req.weeklyLoad());
         entity.setCityDoesNotMatter(Boolean.TRUE.equals(req.cityDoesNotMatter()));
+        if (!paid) {
+            entity.setPayPeriod(null);
+            entity.setSalaryTax(null);
+        } else {
+            if (req.payPeriod() == RecruitmentPayPeriod.PROJECT
+                    && req.engagement() != RecruitmentEngagement.PROJECT_WORK
+                    && req.cooperationFormat() != CooperationFormat.SEMESTER_PROJECT) {
+                throw new BadRequestException("Оплата за проект доступна только для проектной заявки");
+            }
+            entity.setPayPeriod(req.payPeriod());
+            entity.setSalaryTax(req.salaryTax());
+        }
     }
 
     private void requireComplete(SaveRecruitmentDraftReq req) {
@@ -613,7 +630,9 @@ public class RecruitmentRequestService {
                 entity.getPaperwork(),
                 entity.getEngagement(),
                 entity.getWeeklyLoad(),
-                entity.isCityDoesNotMatter());
+                entity.isCityDoesNotMatter(),
+                entity.getPayPeriod(),
+                entity.getSalaryTax());
     }
 
     private RecruitmentResponseDTO toResponseDto(RecruitmentResponseEnt response) {

@@ -38,8 +38,12 @@ import ru.ai.sin.logic.student.version.StudentProfileVersionService;
 import ru.ai.sin.logic.user.UserEnt;
 import ru.ai.sin.models.PageResponse;
 import ru.ai.sin.models.enums.AccountStatus;
+import ru.ai.sin.models.enums.CooperationFormat;
+import ru.ai.sin.models.enums.RecruitmentEngagement;
+import ru.ai.sin.models.enums.RecruitmentPayPeriod;
 import ru.ai.sin.models.enums.RecruitmentRequestStatus;
 import ru.ai.sin.models.enums.RecruitmentResponseStatus;
+import ru.ai.sin.models.enums.RecruitmentSalaryTax;
 import ru.ai.sin.models.enums.RoleEnum;
 import ru.ai.sin.tools.UserTools;
 
@@ -207,7 +211,7 @@ class RecruitmentRequestServiceTest {
         });
 
         RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
         assertThat(dto.status()).isEqualTo(RecruitmentRequestStatus.DRAFT);
         assertThat(dto.tasks()).isNull();
@@ -289,7 +293,7 @@ class RecruitmentRequestServiceTest {
 
         RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, true));
+                null, null, null, null, null, true, null, null));
 
         assertThat(savedRequest().isCityDoesNotMatter()).isTrue();
         assertThat(dto.cityDoesNotMatter()).isTrue();
@@ -342,10 +346,69 @@ class RecruitmentRequestServiceTest {
 
         RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                false, 100000, null, null, null, null));
+                false, 100000, null, null, null, null, null, null));
 
         assertThat(dto.paid()).isFalse();
         assertThat(dto.salary()).isNull();
+    }
+
+    @Test
+    void saveDraft_paidSalaryOnly_leavesPayFieldsNull() {
+        stubDraftSave();
+
+        RecruitmentRequestDTO dto = service.saveDraft(paidDraft(50000, null, null, null, null));
+
+        assertThat(dto.salary()).isEqualTo(50000);
+        assertThat(dto.payPeriod()).isNull();
+        assertThat(dto.salaryTax()).isNull();
+    }
+
+    @Test
+    void saveDraft_payPeriodAndTax_areStored() {
+        stubDraftSave();
+
+        RecruitmentRequestDTO hour = service.saveDraft(paidDraft(1000, RecruitmentPayPeriod.HOUR, RecruitmentSalaryTax.GROSS, null, null));
+        RecruitmentRequestDTO day = service.saveDraft(paidDraft(3000, RecruitmentPayPeriod.DAY, RecruitmentSalaryTax.NET, null, null));
+        RecruitmentRequestDTO month = service.saveDraft(paidDraft(80000, RecruitmentPayPeriod.MONTH, RecruitmentSalaryTax.GROSS, null, null));
+
+        assertThat(hour.payPeriod()).isEqualTo(RecruitmentPayPeriod.HOUR);
+        assertThat(hour.salaryTax()).isEqualTo(RecruitmentSalaryTax.GROSS);
+        assertThat(day.payPeriod()).isEqualTo(RecruitmentPayPeriod.DAY);
+        assertThat(day.salaryTax()).isEqualTo(RecruitmentSalaryTax.NET);
+        assertThat(month.payPeriod()).isEqualTo(RecruitmentPayPeriod.MONTH);
+    }
+
+    @Test
+    void saveDraft_projectPay_requiresProjectRequest() {
+        stubDraftSave();
+
+        assertThatThrownBy(() -> service.saveDraft(paidDraft(
+                50000, RecruitmentPayPeriod.PROJECT, RecruitmentSalaryTax.NET,
+                CooperationFormat.INTERNSHIP, RecruitmentEngagement.FULL_TIME)))
+                .isInstanceOf(BadRequestException.class);
+
+        RecruitmentRequestDTO byEngagement = service.saveDraft(paidDraft(
+                50000, RecruitmentPayPeriod.PROJECT, RecruitmentSalaryTax.NET,
+                CooperationFormat.INTERNSHIP, RecruitmentEngagement.PROJECT_WORK));
+        RecruitmentRequestDTO byFormat = service.saveDraft(paidDraft(
+                50000, RecruitmentPayPeriod.PROJECT, RecruitmentSalaryTax.GROSS,
+                CooperationFormat.SEMESTER_PROJECT, RecruitmentEngagement.FULL_TIME));
+
+        assertThat(byEngagement.payPeriod()).isEqualTo(RecruitmentPayPeriod.PROJECT);
+        assertThat(byFormat.payPeriod()).isEqualTo(RecruitmentPayPeriod.PROJECT);
+    }
+
+    @Test
+    void saveDraft_unpaid_clearsPayFields() {
+        stubDraftSave();
+
+        RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                false, 100000, null, null, null, null, RecruitmentPayPeriod.HOUR, RecruitmentSalaryTax.GROSS));
+
+        assertThat(dto.salary()).isNull();
+        assertThat(dto.payPeriod()).isNull();
+        assertThat(dto.salaryTax()).isNull();
     }
 
     @Test
@@ -653,7 +716,7 @@ class RecruitmentRequestServiceTest {
         service.update(requestId, new SaveRecruitmentDraftReq(
                 "задачи", "требования", "условия", 2, null, null, null, null,
                 past, null,
-                List.of(1L), List.of(1L), null, null, null, null, null, null, null, null));
+                List.of(1L), List.of(1L), null, null, null, null, null, null, null, null, null, null));
 
         assertThat(request.getPublishedFrom()).isEqualTo(past);
     }
@@ -774,22 +837,43 @@ class RecruitmentRequestServiceTest {
         return new FilterRecruitmentRequestReq(RecruitmentRequestStatus.CLOSED, null, null, null, null);
     }
 
+    private void stubDraftSave() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        when(requestRepo.save(any())).thenAnswer(invocation -> {
+            RecruitmentRequestEnt saved = invocation.getArgument(0);
+            saved.setId(requestId);
+            return saved;
+        });
+    }
+
+    private static SaveRecruitmentDraftReq paidDraft(
+            int salary,
+            RecruitmentPayPeriod payPeriod,
+            RecruitmentSalaryTax salaryTax,
+            CooperationFormat format,
+            RecruitmentEngagement engagement
+    ) {
+        return new SaveRecruitmentDraftReq(
+                null, null, null, null, format, null, null, null, null, null, null, null, null, null,
+                true, salary, null, engagement, null, null, payPeriod, salaryTax);
+    }
+
     private static SaveRecruitmentDraftReq draftWithWindow(LocalDateTime publishedFrom, LocalDateTime publishedTo) {
         return new SaveRecruitmentDraftReq(
                 null, null, null, null, null, null, null, null, publishedFrom, publishedTo,
-                null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static SaveRecruitmentDraftReq draftWithTitle(String title) {
         return new SaveRecruitmentDraftReq(
                 "задачи", "требования", "условия", 2, null, null, null, null, null, null,
-                List.of(1L), List.of(1L), title, null, null, null, null, null, null, null);
+                List.of(1L), List.of(1L), title, null, null, null, null, null, null, null, null, null);
     }
 
     private static UpsertRecruitmentRequestReq requestWithTitle(String title) {
         return new UpsertRecruitmentRequestReq(
                 "задачи", "требования", "условия", 2, null, null, null, null, null, null,
-                List.of(1L), List.of(1L), title, null, null, null, null, null, null, null);
+                List.of(1L), List.of(1L), title, null, null, null, null, null, null, null, null, null);
     }
 
     private RecruitmentRequestEnt openRequest() {
@@ -836,6 +920,6 @@ class RecruitmentRequestServiceTest {
     private ru.ai.sin.logic.recruitment.dto.UpsertRecruitmentRequestReq sampleReq() {
         return new ru.ai.sin.logic.recruitment.dto.UpsertRecruitmentRequestReq(
                 "задачи", "требования", "условия", 2, null, null, null, null, null, null,
-                java.util.List.of(1L), java.util.List.of(1L), null, null, null, null, null, null, null, null);
+                java.util.List.of(1L), java.util.List.of(1L), null, null, null, null, null, null, null, null, null, null);
     }
 }

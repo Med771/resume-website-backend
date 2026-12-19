@@ -10,6 +10,8 @@ import jakarta.validation.constraints.Size;
 import ru.ai.sin.models.enums.CooperationFormat;
 import ru.ai.sin.models.enums.RecruitmentEngagement;
 import ru.ai.sin.models.enums.RecruitmentPaperwork;
+import ru.ai.sin.models.enums.RecruitmentPayPeriod;
+import ru.ai.sin.models.enums.RecruitmentSalaryTax;
 import ru.ai.sin.models.enums.RecruitmentWeeklyLoad;
 
 import java.time.LocalDateTime;
@@ -69,6 +71,10 @@ public record UpsertRecruitmentRequestReq(
         @Schema(description = "Нагрузка в неделю: UP_TO_10, H10_TO_19, H20_TO_39, H40_PLUS")
         RecruitmentWeeklyLoad weeklyLoad,
         @Schema(description = "Город не важен. Пусто значит false")
-        Boolean cityDoesNotMatter
+        Boolean cityDoesNotMatter,
+        @Schema(description = "Период оплаты: HOUR, DAY, MONTH, PROJECT. Можно не передавать")
+        RecruitmentPayPeriod payPeriod,
+        @Schema(description = "GROSS или NET. Можно не передавать")
+        RecruitmentSalaryTax salaryTax
 ) {
 }

@@ -3,7 +3,9 @@ package ru.ai.sin.logic.recruitment.dto;
 import ru.ai.sin.models.enums.CooperationFormat;
 import ru.ai.sin.models.enums.RecruitmentEngagement;
 import ru.ai.sin.models.enums.RecruitmentPaperwork;
+import ru.ai.sin.models.enums.RecruitmentPayPeriod;
 import ru.ai.sin.models.enums.RecruitmentRequestStatus;
+import ru.ai.sin.models.enums.RecruitmentSalaryTax;
 import ru.ai.sin.models.enums.RecruitmentWeeklyLoad;
 
 import java.time.LocalDateTime;
@@ -33,6 +35,8 @@ public record RecruitmentRequestDTO(
         RecruitmentPaperwork paperwork,
         RecruitmentEngagement engagement,
         RecruitmentWeeklyLoad weeklyLoad,
-        boolean cityDoesNotMatter
+        boolean cityDoesNotMatter,
+        RecruitmentPayPeriod payPeriod,
+        RecruitmentSalaryTax salaryTax
 ) {
 }
