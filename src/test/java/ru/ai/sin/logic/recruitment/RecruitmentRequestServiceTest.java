@@ -36,6 +36,7 @@ import ru.ai.sin.logic.student.StudentEnt;
 import ru.ai.sin.logic.student.StudentRepo;
 import ru.ai.sin.logic.student.version.StudentProfileVersionService;
 import ru.ai.sin.logic.user.UserEnt;
+import ru.ai.sin.logic.user.UserRepo;
 import ru.ai.sin.models.PageResponse;
 import ru.ai.sin.models.enums.AccountStatus;
 import ru.ai.sin.models.enums.CooperationFormat;
@@ -88,6 +89,8 @@ class RecruitmentRequestServiceTest {
     @Mock
     private StudentRepo studentRepo;
     @Mock
+    private UserRepo userRepo;
+    @Mock
     private UserTools userTools;
     @Mock
     private StudentProfileVersionService profileVersions;
@@ -106,7 +109,7 @@ class RecruitmentRequestServiceTest {
     void setUp() {
         service = new RecruitmentRequestService(
                 requestRepo, specialityLinkRepo, cityLinkRepo, skillLinkRepo, responseRepo,
-                specialityRepo, cityRepo, skillRepo, recruiterRepo, studentRepo, userTools, profileVersions);
+                specialityRepo, cityRepo, skillRepo, recruiterRepo, studentRepo, userRepo, userTools, profileVersions);
     }
 
     @Test
@@ -202,6 +205,141 @@ class RecruitmentRequestServiceTest {
     }
 
     @Test
+    void create_adminWithoutRecruiterAndCompany_badRequest() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(admin()));
+
+        assertThatThrownBy(() -> service.create(sampleReq()))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("компани");
+        verify(requestRepo, never()).save(any());
+    }
+
+    @Test
+    void create_adminWithoutRecruiter_ownRequest() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(admin()));
+        stubSave();
+        stubPlaces();
+
+        RecruitmentRequestDTO dto = service.create(requestWithTitle("Карьерный центр"));
+
+        assertThat(savedRequest().getRecruiterId()).isNull();
+        assertThat(dto.recruiterId()).isNull();
+        assertThat(dto.companyName()).isEqualTo("Карьерный центр");
+    }
+
+    @Test
+    void create_adminForApprovedRecruiter_withoutCompany_usesProfile() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(admin()));
+        stubApprovedRecruiterCard();
+        stubSave();
+        stubPlaces();
+        profileCompany("Контур");
+
+        RecruitmentRequestDTO dto = service.create(requestForRecruiter(recruiterId, null));
+
+        assertThat(savedRequest().getRecruiterId()).isEqualTo(recruiterId);
+        assertThat(dto.recruiterId()).isEqualTo(recruiterId);
+        assertThat(dto.companyName()).isEqualTo("Контур");
+    }
+
+    @Test
+    void saveDraft_adminForApprovedRecruiter_withoutCompany() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(admin()));
+        stubApprovedRecruiterCard();
+        stubSave();
+        profileCompany("Контур");
+
+        RecruitmentRequestDTO dto = service.saveDraft(draftForRecruiter(recruiterId));
+
+        assertThat(savedRequest().getRecruiterId()).isEqualTo(recruiterId);
+        assertThat(dto.status()).isEqualTo(RecruitmentRequestStatus.DRAFT);
+        assertThat(dto.companyName()).isEqualTo("Контур");
+    }
+
+    @Test
+    void create_adminUnknownRecruiter_notFound() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(admin()));
+        when(recruiterRepo.existsById(recruiterId)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.create(requestForRecruiter(recruiterId, null)))
+                .isInstanceOf(NotFoundException.class)
+                .hasMessage("Работодатель не найден");
+        verify(requestRepo, never()).save(any());
+    }
+
+    @Test
+    void create_adminUnapprovedRecruiter_badRequest() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(admin()));
+        when(recruiterRepo.existsById(recruiterId)).thenReturn(true);
+        when(userRepo.findByRecruiter_Id(recruiterId))
+                .thenReturn(Optional.of(recruiter(AccountStatus.PENDING_APPROVAL, recruiterId)));
+
+        assertThatThrownBy(() -> service.create(requestForRecruiter(recruiterId, null)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Работодатель ещё не одобрен");
+        verify(requestRepo, never()).save(any());
+    }
+
+    @Test
+    void create_recruiterIgnoresForeignRecruiterId() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        stubSave();
+        stubPlaces();
+
+        RecruitmentRequestDTO dto = service.create(requestForRecruiter(otherRecruiterId, "Career Track"));
+
+        assertThat(savedRequest().getRecruiterId()).isEqualTo(recruiterId);
+        assertThat(dto.recruiterId()).isEqualTo(recruiterId);
+    }
+
+    @Test
+    void getById_recruiterSeesRequestCreatedByAdmin() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(openRequest()));
+
+        assertThat(service.getById(requestId).recruiterId()).isEqualTo(recruiterId);
+    }
+
+    @Test
+    void publish_adminCreatedRecruiterDraft_withoutCompany() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(admin()));
+        RecruitmentRequestEnt request = openRequest();
+        request.setStatus(RecruitmentRequestStatus.DRAFT);
+        request.setCompanyName(null);
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(request));
+        RecruitmentRequestSpecialityEnt speciality = new RecruitmentRequestSpecialityEnt();
+        speciality.setSpecialityId(1L);
+        RecruitmentRequestCityEnt city = new RecruitmentRequestCityEnt();
+        city.setCityId(1L);
+        when(specialityLinkRepo.findByRecruitmentRequestId(requestId)).thenReturn(List.of(speciality));
+        when(cityLinkRepo.findByRecruitmentRequestId(requestId)).thenReturn(List.of(city));
+        when(requestRepo.save(request)).thenReturn(request);
+        profileCompany("Контур");
+
+        RecruitmentRequestDTO dto = service.publish(requestId);
+
+        assertThat(dto.status()).isEqualTo(RecruitmentRequestStatus.OPEN);
+        assertThat(dto.recruiterId()).isEqualTo(recruiterId);
+        assertThat(dto.companyName()).isEqualTo("Контур");
+    }
+
+    @Test
+    void update_adminRecruiterRequest_withoutCompany() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(admin()));
+        RecruitmentRequestEnt request = openRequest();
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(request));
+        when(requestRepo.save(request)).thenReturn(request);
+        stubPlaces();
+        profileCompany("Контур");
+
+        RecruitmentRequestDTO dto = service.update(requestId, draftWithTitle(null));
+
+        assertThat(request.getRecruiterId()).isEqualTo(recruiterId);
+        assertThat(request.getCompanyName()).isNull();
+        assertThat(dto.companyName()).isEqualTo("Контур");
+    }
+
+    @Test
     void saveDraft_withoutTasks_persistsDraft() {
         when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
         when(requestRepo.save(any())).thenAnswer(invocation -> {
@@ -211,7 +349,7 @@ class RecruitmentRequestServiceTest {
         });
 
         RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
         assertThat(dto.status()).isEqualTo(RecruitmentRequestStatus.DRAFT);
         assertThat(dto.tasks()).isNull();
@@ -293,7 +431,7 @@ class RecruitmentRequestServiceTest {
 
         RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, true, null, null));
+                null, null, null, null, null, true, null, null, null));
 
         assertThat(savedRequest().isCityDoesNotMatter()).isTrue();
         assertThat(dto.cityDoesNotMatter()).isTrue();
@@ -346,7 +484,7 @@ class RecruitmentRequestServiceTest {
 
         RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                false, 100000, null, null, null, null, null, null));
+                false, 100000, null, null, null, null, null, null, null));
 
         assertThat(dto.paid()).isFalse();
         assertThat(dto.salary()).isNull();
@@ -404,7 +542,7 @@ class RecruitmentRequestServiceTest {
 
         RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                false, 100000, null, null, null, null, RecruitmentPayPeriod.HOUR, RecruitmentSalaryTax.GROSS));
+                false, 100000, null, null, null, null, RecruitmentPayPeriod.HOUR, RecruitmentSalaryTax.GROSS, null));
 
         assertThat(dto.salary()).isNull();
         assertThat(dto.payPeriod()).isNull();
@@ -716,7 +854,7 @@ class RecruitmentRequestServiceTest {
         service.update(requestId, new SaveRecruitmentDraftReq(
                 "задачи", "требования", "условия", 2, null, null, null, null,
                 past, null,
-                List.of(1L), List.of(1L), null, null, null, null, null, null, null, null, null, null));
+                List.of(1L), List.of(1L), null, null, null, null, null, null, null, null, null, null, null));
 
         assertThat(request.getPublishedFrom()).isEqualTo(past);
     }
@@ -839,11 +977,39 @@ class RecruitmentRequestServiceTest {
 
     private void stubDraftSave() {
         when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        stubSave();
+    }
+
+    private void stubSave() {
         when(requestRepo.save(any())).thenAnswer(invocation -> {
             RecruitmentRequestEnt saved = invocation.getArgument(0);
             saved.setId(requestId);
             return saved;
         });
+    }
+
+    private void stubApprovedRecruiterCard() {
+        when(recruiterRepo.existsById(recruiterId)).thenReturn(true);
+        when(userRepo.findByRecruiter_Id(recruiterId))
+                .thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+    }
+
+    private static UserEnt admin() {
+        UserEnt admin = new UserEnt();
+        admin.setRole(RoleEnum.ADMIN);
+        return admin;
+    }
+
+    private static UpsertRecruitmentRequestReq requestForRecruiter(UUID ownerId, String companyName) {
+        return new UpsertRecruitmentRequestReq(
+                "задачи", "требования", "условия", 2, null, null, null, null, null, null,
+                List.of(1L), List.of(1L), companyName, null, null, null, null, null, null, null, null, null, ownerId);
+    }
+
+    private static SaveRecruitmentDraftReq draftForRecruiter(UUID ownerId) {
+        return new SaveRecruitmentDraftReq(
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, ownerId);
     }
 
     private static SaveRecruitmentDraftReq paidDraft(
@@ -855,25 +1021,25 @@ class RecruitmentRequestServiceTest {
     ) {
         return new SaveRecruitmentDraftReq(
                 null, null, null, null, format, null, null, null, null, null, null, null, null, null,
-                true, salary, null, engagement, null, null, payPeriod, salaryTax);
+                true, salary, null, engagement, null, null, payPeriod, salaryTax, null);
     }
 
     private static SaveRecruitmentDraftReq draftWithWindow(LocalDateTime publishedFrom, LocalDateTime publishedTo) {
         return new SaveRecruitmentDraftReq(
                 null, null, null, null, null, null, null, null, publishedFrom, publishedTo,
-                null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static SaveRecruitmentDraftReq draftWithTitle(String title) {
         return new SaveRecruitmentDraftReq(
                 "задачи", "требования", "условия", 2, null, null, null, null, null, null,
-                List.of(1L), List.of(1L), title, null, null, null, null, null, null, null, null, null);
+                List.of(1L), List.of(1L), title, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static UpsertRecruitmentRequestReq requestWithTitle(String title) {
         return new UpsertRecruitmentRequestReq(
                 "задачи", "требования", "условия", 2, null, null, null, null, null, null,
-                List.of(1L), List.of(1L), title, null, null, null, null, null, null, null, null, null);
+                List.of(1L), List.of(1L), title, null, null, null, null, null, null, null, null, null, null);
     }
 
     private RecruitmentRequestEnt openRequest() {
@@ -920,6 +1086,6 @@ class RecruitmentRequestServiceTest {
     private ru.ai.sin.logic.recruitment.dto.UpsertRecruitmentRequestReq sampleReq() {
         return new ru.ai.sin.logic.recruitment.dto.UpsertRecruitmentRequestReq(
                 "задачи", "требования", "условия", 2, null, null, null, null, null, null,
-                java.util.List.of(1L), java.util.List.of(1L), null, null, null, null, null, null, null, null, null, null);
+                java.util.List.of(1L), java.util.List.of(1L), null, null, null, null, null, null, null, null, null, null, null);
     }
 }

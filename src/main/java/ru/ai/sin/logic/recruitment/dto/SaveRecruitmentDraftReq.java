@@ -13,6 +13,7 @@ import ru.ai.sin.models.enums.RecruitmentWeeklyLoad;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 @Schema(name = "SaveRecruitmentDraftReq", description = "Черновик заявки и правка. Обязательные поля проверяются при публикации и при правке уже открытой заявки.")
 public record SaveRecruitmentDraftReq(
@@ -45,6 +46,8 @@ public record SaveRecruitmentDraftReq(
         RecruitmentWeeklyLoad weeklyLoad,
         Boolean cityDoesNotMatter,
         RecruitmentPayPeriod payPeriod,
-        RecruitmentSalaryTax salaryTax
+        RecruitmentSalaryTax salaryTax,
+        @Schema(description = "Карточка работодателя. Админ может передать при создании черновика от его лица. На правке не читается")
+        UUID recruiterId
 ) {
 }

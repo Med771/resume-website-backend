@@ -16,6 +16,7 @@ import ru.ai.sin.models.enums.RecruitmentWeeklyLoad;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 @Schema(name = "UpsertRecruitmentRequestReq", description = "Создание и правка заявки работодателя на студентов.")
 public record UpsertRecruitmentRequestReq(
@@ -55,7 +56,7 @@ public record UpsertRecruitmentRequestReq(
         @Schema(description = "Города из справочника. Можно не передавать, если cityDoesNotMatter")
         List<@NotNull @Positive Long> cityIds,
         @Size(max = 255)
-        @Schema(description = "Название компании. Обязательно, когда заявку создаёт админ")
+        @Schema(description = "Название компании. Обязательно, когда админ создаёт свою открытую заявку без recruiterId")
         String companyName,
         @Schema(description = "Навыки из справочника студента. Можно не передавать")
         List<@NotNull @Positive Long> skillIds,
@@ -75,6 +76,8 @@ public record UpsertRecruitmentRequestReq(
         @Schema(description = "Период оплаты: HOUR, DAY, MONTH, PROJECT. Можно не передавать")
         RecruitmentPayPeriod payPeriod,
         @Schema(description = "GROSS или NET. Можно не передавать")
-        RecruitmentSalaryTax salaryTax
+        RecruitmentSalaryTax salaryTax,
+        @Schema(description = "Карточка работодателя. Админ может передать, чтобы создать заявку от его лица. Можно не передавать")
+        UUID recruiterId
 ) {
 }

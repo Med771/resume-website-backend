@@ -24,6 +24,7 @@ import ru.ai.sin.logic.student.StudentEnt;
 import ru.ai.sin.logic.student.StudentRepo;
 import ru.ai.sin.logic.student.version.StudentProfileVersionService;
 import ru.ai.sin.logic.user.UserEnt;
+import ru.ai.sin.logic.user.UserRepo;
 import ru.ai.sin.models.PageResponse;
 import ru.ai.sin.models.enums.AccountStatus;
 import ru.ai.sin.models.enums.CooperationFormat;
@@ -55,6 +56,7 @@ public class RecruitmentRequestService {
     private final SkillRepo skillRepo;
     private final RecruiterRepo recruiterRepo;
     private final StudentRepo studentRepo;
+    private final UserRepo userRepo;
     private final UserTools userTools;
     private final StudentProfileVersionService profileVersions;
 
@@ -63,7 +65,7 @@ public class RecruitmentRequestService {
         UserEnt user = currentUser();
         RecruitmentRequestEnt entity = new RecruitmentRequestEnt();
         entity.setStatus(RecruitmentRequestStatus.OPEN);
-        applyOwner(entity, user, req.companyName(), true);
+        applyOwner(entity, user, req.companyName(), req.recruiterId(), true);
         applyFields(entity, fromUpsert(req));
         RecruitmentRequestEnt saved = requestRepo.save(entity);
         replaceLinks(saved.getId(), req.specialityIds(), req.cityIds(), req.skillIds(), true, saved.isCityDoesNotMatter());
@@ -76,7 +78,7 @@ public class RecruitmentRequestService {
         SaveRecruitmentDraftReq body = req == null ? emptyDraft() : req;
         RecruitmentRequestEnt entity = new RecruitmentRequestEnt();
         entity.setStatus(RecruitmentRequestStatus.DRAFT);
-        applyOwner(entity, user, body.companyName(), false);
+        applyOwner(entity, user, body.companyName(), body.recruiterId(), false);
         applyFields(entity, body);
         RecruitmentRequestEnt saved = requestRepo.save(entity);
         replaceLinks(saved.getId(), body.specialityIds(), body.cityIds(), body.skillIds(), false, saved.isCityDoesNotMatter());
@@ -97,7 +99,7 @@ public class RecruitmentRequestService {
         if (strict) {
             requireComplete(body);
         }
-        if (user.getRole() == RoleEnum.ADMIN) {
+        if (entity.getRecruiterId() == null) {
             entity.setCompanyName(strict ? requireCompanyName(body.companyName()) : blankToNull(body.companyName()));
         } else {
             entity.setCompanyName(blankToNull(body.companyName()));
@@ -264,10 +266,22 @@ public class RecruitmentRequestService {
         return toResponseDto(responseRepo.save(response));
     }
 
-    private void applyOwner(RecruitmentRequestEnt entity, UserEnt user, String companyName, boolean requireCompany) {
+    private void applyOwner(
+            RecruitmentRequestEnt entity,
+            UserEnt user,
+            String companyName,
+            UUID recruiterId,
+            boolean requireCompany
+    ) {
         if (user.getRole() == RoleEnum.ADMIN) {
-            entity.setRecruiterId(null);
-            entity.setCompanyName(requireCompany ? requireCompanyName(companyName) : blankToNull(companyName));
+            if (recruiterId == null) {
+                entity.setRecruiterId(null);
+                entity.setCompanyName(requireCompany ? requireCompanyName(companyName) : blankToNull(companyName));
+                return;
+            }
+            requireApprovedRecruiterCard(recruiterId);
+            entity.setRecruiterId(recruiterId);
+            entity.setCompanyName(blankToNull(companyName));
             return;
         }
         if (user.getRole() != RoleEnum.RECRUITER || user.getAccountStatus() != AccountStatus.APPROVED) {
@@ -275,6 +289,16 @@ public class RecruitmentRequestService {
         }
         entity.setRecruiterId(requireRecruiterId(user));
         entity.setCompanyName(blankToNull(companyName));
+    }
+
+    private void requireApprovedRecruiterCard(UUID recruiterId) {
+        if (!recruiterRepo.existsById(recruiterId)) {
+            throw new NotFoundException("Работодатель не найден");
+        }
+        UserEnt owner = userRepo.findByRecruiter_Id(recruiterId).orElse(null);
+        if (owner == null || owner.getAccountStatus() != AccountStatus.APPROVED) {
+            throw new BadRequestException("Работодатель ещё не одобрен");
+        }
     }
 
     private static SaveRecruitmentDraftReq fromUpsert(UpsertRecruitmentRequestReq req) {
@@ -300,12 +324,13 @@ public class RecruitmentRequestService {
                 req.weeklyLoad(),
                 req.cityDoesNotMatter(),
                 req.payPeriod(),
-                req.salaryTax());
+                req.salaryTax(),
+                req.recruiterId());
     }
 
     private static SaveRecruitmentDraftReq emptyDraft() {
         return new SaveRecruitmentDraftReq(
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private void applyFields(RecruitmentRequestEnt entity, SaveRecruitmentDraftReq req) {
