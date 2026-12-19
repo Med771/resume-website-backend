@@ -94,6 +94,7 @@ class AuthControllerMvcTest {
                 null,
                 null,
                 null,
+                null,
                 null));
 
         mockMvc.perform(get("/auth/me"))

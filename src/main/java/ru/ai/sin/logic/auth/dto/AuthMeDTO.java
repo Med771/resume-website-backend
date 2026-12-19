@@ -33,6 +33,8 @@ public record AuthMeDTO(
         String email,
 
         @Schema(description = "Телефон учётной записи. Пусто, если в users.registration_phone ничего нет")
-        String phoneNumber
+        String phoneNumber,
+        @Schema(description = "Таймзона: IANA-имя или смещение вида +3, как прислал клиент. Пусто, пока не передали")
+        String timezone
 ) {
 }

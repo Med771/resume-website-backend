@@ -51,6 +51,7 @@ public class AuthServiceImpl implements AuthService {
     private static final String INVALID_RESET_CODE = "Неверный или просроченный код";
     private static final List<RoleEnum> RESET_ROLES = List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER);
     private static final java.util.regex.Pattern ACCOUNT_PHONE = java.util.regex.Pattern.compile("\\+?\\d{1,32}");
+    private static final java.util.regex.Pattern OFFSET_TIMEZONE = java.util.regex.Pattern.compile("[+-]\\d{1,2}(:\\d{2})?");
 
     private final AuthenticationManager authenticationManager;
     private final JwtHelper jwtHelper;
@@ -122,7 +123,8 @@ public class AuthServiceImpl implements AuthService {
                 rejectionComment,
                 null,
                 blankToNull(user.getRegistrationEmail()),
-                blankToNull(user.getRegistrationPhone()));
+                blankToNull(user.getRegistrationPhone()),
+                blankToNull(user.getTimezone()));
     }
 
     @Override
@@ -131,12 +133,14 @@ public class AuthServiceImpl implements AuthService {
         String username = securityHelper.getCurrentUsername();
         UserEnt user = userRepo.findByUsernameFetchingLinks(username)
                 .orElseThrow(() -> new NotFoundException("User not found"));
-        if (user.getRole() != RoleEnum.STUDENT && user.getRole() != RoleEnum.RECRUITER) {
+        boolean contactChange = req != null && (hasText(req.email()) || hasText(req.phoneNumber()));
+        if (contactChange && user.getRole() != RoleEnum.STUDENT && user.getRole() != RoleEnum.RECRUITER) {
             throw new ForbiddenException("Почту и телефон аккаунта меняет студент или работодатель");
         }
         if (req != null) {
             applyAccountEmail(user, req.email());
             applyAccountPhone(user, req.phoneNumber());
+            applyTimezone(user, req.timezone());
         }
         userRepo.save(user);
         return sessionOf(user, username);
@@ -210,7 +214,43 @@ public class AuthServiceImpl implements AuthService {
                 rejectionComment,
                 null,
                 blankToNull(user.getRegistrationEmail()),
-                blankToNull(user.getRegistrationPhone()));
+                blankToNull(user.getRegistrationPhone()),
+                blankToNull(user.getTimezone()));
+    }
+
+    private static void applyTimezone(UserEnt user, String raw) {
+        if (raw == null || raw.isBlank()) {
+            return;
+        }
+        String timezone = raw.trim();
+        if (!isTimezone(timezone)) {
+            throw new BadRequestException("Укажите таймзону");
+        }
+        user.setTimezone(timezone);
+    }
+
+    private static boolean isTimezone(String value) {
+        if (OFFSET_TIMEZONE.matcher(value).matches()) {
+            return offsetInRange(value);
+        }
+        try {
+            java.time.ZoneId.of(value);
+            return true;
+        } catch (java.time.DateTimeException ex) {
+            return false;
+        }
+    }
+
+    private static boolean offsetInRange(String value) {
+        String body = value.substring(1);
+        int split = body.indexOf(':');
+        int hours = Integer.parseInt(split < 0 ? body : body.substring(0, split));
+        int minutes = split < 0 ? 0 : Integer.parseInt(body.substring(split + 1));
+        return hours <= 18 && minutes <= 59 && (hours < 18 || minutes == 0);
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     private static String blankToNull(String value) {

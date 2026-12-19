@@ -130,8 +130,8 @@ public class AuthController {
         return authService.getCurrentSession();
     }
 
-    @Operation(summary = "Почта и телефон учётной записи", description = "Студент и работодатель. Пустое поле не меняет значение. Карточка анкеты и заявки не пишутся. Новая почта сбрасывает подтверждение и отправляет код.")
-    @PreAuthorize("hasAnyRole('STUDENT', 'RECRUITER')")
+    @Operation(summary = "Почта, телефон и таймзона учётной записи", description = "Таймзону пишет любой вошедший пользователь. Почту и телефон меняют студент и работодатель. Пустое поле не меняет значение. Карточка анкеты и заявки не пишутся. Новая почта сбрасывает подтверждение и отправляет код.")
+    @PreAuthorize("isAuthenticated()")
     @PatchMapping("/me")
     public AuthMeDTO patchMe(@Valid @RequestBody(required = false) PatchAuthAccountReq req) {
         return authService.patchCurrentAccount(req);

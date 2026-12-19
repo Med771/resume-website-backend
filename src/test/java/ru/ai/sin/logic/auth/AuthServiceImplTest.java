@@ -300,6 +300,66 @@ class AuthServiceImplTest {
     }
 
     @Test
+    void patchAccount_timezoneName_isStoredAsSent() {
+        UserEnt user = accountUser("me@a.ru", true);
+        when(securityHelper.getCurrentUsername()).thenReturn("alice");
+        when(userRepo.findByUsernameFetchingLinks("alice")).thenReturn(Optional.of(user));
+
+        AuthMeDTO me = authService.patchCurrentAccount(new PatchAuthAccountReq(null, null, " Europe/Moscow "));
+
+        assertThat(user.getTimezone()).isEqualTo("Europe/Moscow");
+        assertThat(me.timezone()).isEqualTo("Europe/Moscow");
+    }
+
+    @Test
+    void patchAccount_timezoneOffset_isStoredAsSent() {
+        UserEnt user = accountUser("me@a.ru", true);
+        when(securityHelper.getCurrentUsername()).thenReturn("alice");
+        when(userRepo.findByUsernameFetchingLinks("alice")).thenReturn(Optional.of(user));
+
+        AuthMeDTO me = authService.patchCurrentAccount(new PatchAuthAccountReq(null, null, "+3"));
+
+        assertThat(user.getTimezone()).isEqualTo("+3");
+        assertThat(me.timezone()).isEqualTo("+3");
+    }
+
+    @Test
+    void patchAccount_unknownTimezone_rejected() {
+        UserEnt user = accountUser("me@a.ru", true);
+        user.setTimezone("Europe/Moscow");
+        when(securityHelper.getCurrentUsername()).thenReturn("alice");
+        when(userRepo.findByUsernameFetchingLinks("alice")).thenReturn(Optional.of(user));
+
+        assertThatThrownBy(() -> authService.patchCurrentAccount(new PatchAuthAccountReq(null, null, "Mars/Base")))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Укажите таймзону");
+        assertThat(user.getTimezone()).isEqualTo("Europe/Moscow");
+    }
+
+    @Test
+    void patchAccount_blankTimezone_keepsStored() {
+        UserEnt user = accountUser("me@a.ru", true);
+        user.setTimezone("+3");
+        when(securityHelper.getCurrentUsername()).thenReturn("alice");
+        when(userRepo.findByUsernameFetchingLinks("alice")).thenReturn(Optional.of(user));
+
+        AuthMeDTO me = authService.patchCurrentAccount(new PatchAuthAccountReq(null, null, "  "));
+
+        assertThat(user.getTimezone()).isEqualTo("+3");
+        assertThat(me.timezone()).isEqualTo("+3");
+    }
+
+    @Test
+    void session_withoutTimezone_returnsNull() {
+        UserEnt user = accountUser("me@a.ru", true);
+        when(securityHelper.getCurrentUsernameOptional()).thenReturn(Optional.of("alice"));
+        when(securityHelper.getCurrentRoleOptional()).thenReturn(Optional.of("STUDENT"));
+        when(userRepo.findByUsernameFetchingLinks("alice")).thenReturn(Optional.of(user));
+
+        assertThat(authService.getCurrentSession().timezone()).isNull();
+    }
+
+    @Test
     void patchAccount_foreignEmail_rejected() {
         UserEnt user = accountUser("me@a.ru", true);
         UserEnt other = new UserEnt(RoleEnum.STUDENT, "Other", "other", "hash");
@@ -308,7 +368,7 @@ class AuthServiceImplTest {
         when(userRepo.findByUsernameFetchingLinks("alice")).thenReturn(Optional.of(user));
         when(userRepo.findFrontendUsersByNormalizedEmail(eq("other@a.ru"), any())).thenReturn(List.of(other));
 
-        assertThatThrownBy(() -> authService.patchCurrentAccount(new PatchAuthAccountReq("other@a.ru", null)))
+        assertThatThrownBy(() -> authService.patchCurrentAccount(new PatchAuthAccountReq("other@a.ru", null, null)))
                 .isInstanceOf(BadRequestException.class);
         assertThat(user.getRegistrationEmail()).isEqualTo("me@a.ru");
         assertThat(user.isEmailVerified()).isTrue();
@@ -321,7 +381,7 @@ class AuthServiceImplTest {
         when(securityHelper.getCurrentUsername()).thenReturn("alice");
         when(userRepo.findByUsernameFetchingLinks("alice")).thenReturn(Optional.of(user));
 
-        AuthMeDTO me = authService.patchCurrentAccount(new PatchAuthAccountReq("Me@A.ru", "  "));
+        AuthMeDTO me = authService.patchCurrentAccount(new PatchAuthAccountReq("Me@A.ru", "  ", null));
 
         assertThat(me.emailVerified()).isTrue();
         assertThat(user.getRegistrationEmail()).isEqualTo("me@a.ru");
@@ -338,7 +398,7 @@ class AuthServiceImplTest {
         when(passwordEncoder.encode(anyString())).thenReturn("otp-hash");
         when(verificationOtpMailer.trySendStudentEmailOtp(eq("new@a.ru"), anyString(), anyInt())).thenReturn(true);
 
-        AuthMeDTO me = authService.patchCurrentAccount(new PatchAuthAccountReq("new@a.ru", "+79991112233"));
+        AuthMeDTO me = authService.patchCurrentAccount(new PatchAuthAccountReq("new@a.ru", "+79991112233", null));
 
         assertThat(user.getRegistrationEmail()).isEqualTo("new@a.ru");
         assertThat(user.isEmailVerified()).isFalse();
