@@ -2,6 +2,8 @@ package ru.ai.sin.logic.auth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import ru.ai.sin.logic.auth.dto.AuthMeDTO;
+import ru.ai.sin.logic.auth.dto.CheckEmailReq;
+import ru.ai.sin.logic.auth.dto.CheckEmailRes;
 import ru.ai.sin.logic.auth.dto.ChangePasswordReq;
 import ru.ai.sin.logic.auth.dto.PatchAuthAccountReq;
 import ru.ai.sin.logic.auth.dto.ForgotPasswordReq;
@@ -28,6 +30,9 @@ public interface AuthService {
     AuthMeDTO patchCurrentAccount(PatchAuthAccountReq req);
 
     void changePassword(ChangePasswordReq req);
+
+    /** Занята ли почта студента или работодателя. Аккаунт не создаёт и письмо не шлёт. */
+    CheckEmailRes checkEmail(CheckEmailReq req);
 
     /** Письмо с кодом из 4 цифр. Всегда завершается без ошибки, если лимит не превышен. */
     void forgotPassword(ForgotPasswordReq req, HttpServletRequest request);

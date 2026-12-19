@@ -22,6 +22,8 @@ import ru.ai.sin.helper.AuthRoleGuard;
 import ru.ai.sin.helper.JwtHelper;
 import ru.ai.sin.helper.SecurityHelper;
 import ru.ai.sin.logic.auth.dto.AuthMeDTO;
+import ru.ai.sin.logic.auth.dto.CheckEmailReq;
+import ru.ai.sin.logic.auth.dto.CheckEmailRes;
 import ru.ai.sin.logic.auth.dto.ChangePasswordReq;
 import ru.ai.sin.logic.auth.dto.ForgotPasswordReq;
 import ru.ai.sin.logic.auth.dto.PatchAuthAccountReq;
@@ -272,6 +274,21 @@ public class AuthServiceImpl implements AuthService {
         passwordPolicy.validate(req.newPassword());
         user.setPasswordHash(passwordEncoder.encode(req.newPassword()));
         userRepo.save(user);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CheckEmailRes checkEmail(CheckEmailReq req) {
+        String raw = req == null ? null : req.email();
+        if (raw == null || raw.isBlank()) {
+            throw new BadRequestException("Укажите почту");
+        }
+        String email = normalizeEmail(raw);
+        if (!email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+            throw new BadRequestException("Укажите почту");
+        }
+        boolean taken = !userRepo.findFrontendUsersByNormalizedEmail(email, RESET_ROLES).isEmpty();
+        return new CheckEmailRes(taken);
     }
 
     @Override

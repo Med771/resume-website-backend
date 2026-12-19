@@ -22,6 +22,8 @@ import ru.ai.sin.helper.AuthRoleGuard;
 import ru.ai.sin.helper.JwtHelper;
 import ru.ai.sin.helper.SecurityHelper;
 import ru.ai.sin.logic.auth.dto.AuthMeDTO;
+import ru.ai.sin.logic.auth.dto.CheckEmailReq;
+import ru.ai.sin.logic.auth.dto.CheckEmailRes;
 import ru.ai.sin.logic.auth.dto.ForgotPasswordReq;
 import ru.ai.sin.logic.auth.dto.PatchAuthAccountReq;
 import ru.ai.sin.logic.auth.dto.LoginRequest;
@@ -357,6 +359,46 @@ class AuthServiceImplTest {
         when(userRepo.findByUsernameFetchingLinks("alice")).thenReturn(Optional.of(user));
 
         assertThat(authService.getCurrentSession().timezone()).isNull();
+    }
+
+    @Test
+    void checkEmail_free_returnsFalse() {
+        when(userRepo.findFrontendUsersByNormalizedEmail(eq("free@test.local"), any())).thenReturn(List.of());
+
+        CheckEmailRes result = authService.checkEmail(new CheckEmailReq("free@test.local"));
+
+        assertThat(result.taken()).isFalse();
+    }
+
+    @Test
+    void checkEmail_studentEmail_returnsTrue() {
+        UserEnt student = new UserEnt(RoleEnum.STUDENT, "Student", "student", "hash");
+        when(userRepo.findFrontendUsersByNormalizedEmail(eq("ivan@test.local"), any())).thenReturn(List.of(student));
+
+        assertThat(authService.checkEmail(new CheckEmailReq("ivan@test.local")).taken()).isTrue();
+    }
+
+    @Test
+    void checkEmail_recruiterEmail_returnsTrue() {
+        UserEnt recruiter = new UserEnt(RoleEnum.RECRUITER, "Boss", "boss", "hash");
+        when(userRepo.findFrontendUsersByNormalizedEmail(eq("boss@test.local"), any())).thenReturn(List.of(recruiter));
+
+        assertThat(authService.checkEmail(new CheckEmailReq("boss@test.local")).taken()).isTrue();
+    }
+
+    @Test
+    void checkEmail_otherCase_usesNormalizedEmail() {
+        when(userRepo.findFrontendUsersByNormalizedEmail(eq("ivan@test.local"), any())).thenReturn(List.of());
+
+        assertThat(authService.checkEmail(new CheckEmailReq(" Ivan@Test.Local ")).taken()).isFalse();
+        verify(userRepo).findFrontendUsersByNormalizedEmail(eq("ivan@test.local"), any());
+    }
+
+    @Test
+    void checkEmail_invalid_badRequest() {
+        assertThatThrownBy(() -> authService.checkEmail(new CheckEmailReq("not-an-email")))
+                .isInstanceOf(BadRequestException.class);
+        verify(userRepo, never()).findFrontendUsersByNormalizedEmail(anyString(), any());
     }
 
     @Test

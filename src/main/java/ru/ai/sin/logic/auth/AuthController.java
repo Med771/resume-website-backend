@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ru.ai.sin.helper.CookieHelper;
 import ru.ai.sin.logic.auth.dto.AuthMeDTO;
+import ru.ai.sin.logic.auth.dto.CheckEmailReq;
+import ru.ai.sin.logic.auth.dto.CheckEmailRes;
 import ru.ai.sin.logic.auth.dto.ChangePasswordReq;
 import ru.ai.sin.logic.auth.dto.ConfirmEmailReq;
 import ru.ai.sin.logic.auth.dto.ForgotPasswordReq;
@@ -84,6 +86,12 @@ public class AuthController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void resendEmailConfirmation() {
         studentRegistrationService.resendEmailConfirmation();
+    }
+
+    @Operation(summary = "Проверить, занята ли почта", description = "Открытый путь. Ищет студента и работодателя. Аккаунт не создаёт и письмо не шлёт.")
+    @PostMapping("/check-email")
+    public CheckEmailRes checkEmail(@Valid @RequestBody CheckEmailReq req) {
+        return authService.checkEmail(req);
     }
 
     @Operation(
