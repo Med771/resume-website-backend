@@ -207,7 +207,7 @@ class RecruitmentRequestServiceTest {
         });
 
         RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
         assertThat(dto.status()).isEqualTo(RecruitmentRequestStatus.DRAFT);
         assertThat(dto.tasks()).isNull();
@@ -260,6 +260,78 @@ class RecruitmentRequestServiceTest {
     }
 
     @Test
+    void publish_cityDoesNotMatter_withoutCities() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        RecruitmentRequestEnt request = openRequest();
+        request.setStatus(RecruitmentRequestStatus.DRAFT);
+        request.setCityDoesNotMatter(true);
+        when(requestRepo.findById(requestId)).thenReturn(Optional.of(request));
+        RecruitmentRequestSpecialityEnt speciality = new RecruitmentRequestSpecialityEnt();
+        speciality.setSpecialityId(1L);
+        when(specialityLinkRepo.findByRecruitmentRequestId(requestId)).thenReturn(List.of(speciality));
+        when(cityLinkRepo.findByRecruitmentRequestId(requestId)).thenReturn(List.of());
+        when(requestRepo.save(request)).thenReturn(request);
+
+        RecruitmentRequestDTO dto = service.publish(requestId);
+
+        assertThat(dto.status()).isEqualTo(RecruitmentRequestStatus.OPEN);
+        assertThat(dto.cityDoesNotMatter()).isTrue();
+    }
+
+    @Test
+    void saveDraft_cityDoesNotMatter_isStored() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        when(requestRepo.save(any())).thenAnswer(invocation -> {
+            RecruitmentRequestEnt saved = invocation.getArgument(0);
+            saved.setId(requestId);
+            return saved;
+        });
+
+        RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, true));
+
+        assertThat(savedRequest().isCityDoesNotMatter()).isTrue();
+        assertThat(dto.cityDoesNotMatter()).isTrue();
+    }
+
+    @Test
+    void filter_student_ordersMatchesFirst() {
+        UserEnt user = student(AccountStatus.APPROVED);
+        CityEnt city = new CityEnt();
+        city.setId(7L);
+        SpecialityEnt speciality = new SpecialityEnt();
+        speciality.setId(3L);
+        user.getStudent().setCityCatalog(city);
+        user.getStudent().setSpeciality(speciality);
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(user));
+        when(requestRepo.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(openRequest())));
+
+        service.filter(PageRequest.of(0, 20), null);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Specification<RecruitmentRequestEnt>> captor = ArgumentCaptor.forClass(Specification.class);
+        ArgumentCaptor<Pageable> page = ArgumentCaptor.forClass(Pageable.class);
+        verify(requestRepo).findAll(captor.capture(), page.capture());
+        assertThat(page.getValue().getSort().isUnsorted()).isTrue();
+        assertThat(captor.getValue()).isNotNull();
+    }
+
+    @Test
+    void filter_recruiter_keepsCreatedAtOrder() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        when(requestRepo.findAll(any(Specification.class), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        service.filter(PageRequest.of(0, 20), null);
+
+        ArgumentCaptor<Pageable> page = ArgumentCaptor.forClass(Pageable.class);
+        verify(requestRepo).findAll(any(Specification.class), page.capture());
+        assertThat(page.getValue().getSort().getOrderFor("timestamps.createdAt").isDescending()).isTrue();
+    }
+
+    @Test
     void saveDraft_paidFalse_clearsSalary() {
         when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
         when(requestRepo.save(any())).thenAnswer(invocation -> {
@@ -270,7 +342,7 @@ class RecruitmentRequestServiceTest {
 
         RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                false, 100000, null, null, null));
+                false, 100000, null, null, null, null));
 
         assertThat(dto.paid()).isFalse();
         assertThat(dto.salary()).isNull();
@@ -329,7 +401,7 @@ class RecruitmentRequestServiceTest {
                 .thenReturn(new PageImpl<>(List.of(closed)));
 
         PageResponse<RecruitmentRequestDTO> page = service.filter(
-                PageRequest.of(0, 20), new FilterRecruitmentRequestReq(RecruitmentRequestStatus.CLOSED));
+                PageRequest.of(0, 20), closedFilter());
 
         assertThat(page.data()).extracting(RecruitmentRequestDTO::status)
                 .containsExactly(RecruitmentRequestStatus.CLOSED);
@@ -364,7 +436,7 @@ class RecruitmentRequestServiceTest {
                 .thenReturn(new PageImpl<>(List.of()));
 
         assertThatThrownBy(() -> service.getById(requestId)).isInstanceOf(NotFoundException.class);
-        assertThat(service.filter(PageRequest.of(0, 20), new FilterRecruitmentRequestReq(RecruitmentRequestStatus.CLOSED)).data())
+        assertThat(service.filter(PageRequest.of(0, 20), closedFilter()).data())
                 .isEmpty();
         assertThat(capturedStudentSpec().toPredicate(requestRoot(), closedQuery(), closedCriteria()))
                 .isSameAs(closedForResponder);
@@ -405,7 +477,7 @@ class RecruitmentRequestServiceTest {
                 .thenReturn(new PageImpl<>(List.of()));
 
         assertThat(service.filter(PageRequest.of(0, 20), null).data()).isEmpty();
-        assertThat(service.filter(PageRequest.of(0, 20), new FilterRecruitmentRequestReq(RecruitmentRequestStatus.DELETED)).data())
+        assertThat(service.filter(PageRequest.of(0, 20), new FilterRecruitmentRequestReq(RecruitmentRequestStatus.DELETED, null, null, null, null)).data())
                 .isEmpty();
 
         @SuppressWarnings("unchecked")
@@ -581,7 +653,7 @@ class RecruitmentRequestServiceTest {
         service.update(requestId, new SaveRecruitmentDraftReq(
                 "задачи", "требования", "условия", 2, null, null, null, null,
                 past, null,
-                List.of(1L), List.of(1L), null, null, null, null, null, null, null));
+                List.of(1L), List.of(1L), null, null, null, null, null, null, null, null));
 
         assertThat(request.getPublishedFrom()).isEqualTo(past);
     }
@@ -698,22 +770,26 @@ class RecruitmentRequestServiceTest {
         return captor.getValue();
     }
 
+    private static FilterRecruitmentRequestReq closedFilter() {
+        return new FilterRecruitmentRequestReq(RecruitmentRequestStatus.CLOSED, null, null, null, null);
+    }
+
     private static SaveRecruitmentDraftReq draftWithWindow(LocalDateTime publishedFrom, LocalDateTime publishedTo) {
         return new SaveRecruitmentDraftReq(
                 null, null, null, null, null, null, null, null, publishedFrom, publishedTo,
-                null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null);
     }
 
     private static SaveRecruitmentDraftReq draftWithTitle(String title) {
         return new SaveRecruitmentDraftReq(
                 "задачи", "требования", "условия", 2, null, null, null, null, null, null,
-                List.of(1L), List.of(1L), title, null, null, null, null, null, null);
+                List.of(1L), List.of(1L), title, null, null, null, null, null, null, null);
     }
 
     private static UpsertRecruitmentRequestReq requestWithTitle(String title) {
         return new UpsertRecruitmentRequestReq(
                 "задачи", "требования", "условия", 2, null, null, null, null, null, null,
-                List.of(1L), List.of(1L), title, null, null, null, null, null, null);
+                List.of(1L), List.of(1L), title, null, null, null, null, null, null, null);
     }
 
     private RecruitmentRequestEnt openRequest() {
@@ -760,6 +836,6 @@ class RecruitmentRequestServiceTest {
     private ru.ai.sin.logic.recruitment.dto.UpsertRecruitmentRequestReq sampleReq() {
         return new ru.ai.sin.logic.recruitment.dto.UpsertRecruitmentRequestReq(
                 "задачи", "требования", "условия", 2, null, null, null, null, null, null,
-                java.util.List.of(1L), java.util.List.of(1L), null, null, null, null, null, null, null);
+                java.util.List.of(1L), java.util.List.of(1L), null, null, null, null, null, null, null, null);
     }
 }

@@ -32,6 +32,7 @@ public record RecruitmentRequestDTO(
         Integer salary,
         RecruitmentPaperwork paperwork,
         RecruitmentEngagement engagement,
-        RecruitmentWeeklyLoad weeklyLoad
+        RecruitmentWeeklyLoad weeklyLoad,
+        boolean cityDoesNotMatter
 ) {
 }

@@ -50,8 +50,7 @@ public record UpsertRecruitmentRequestReq(
         @NotEmpty
         @Schema(description = "Специальности из справочника")
         List<@NotNull @Positive Long> specialityIds,
-        @NotEmpty
-        @Schema(description = "Города из справочника")
+        @Schema(description = "Города из справочника. Можно не передавать, если cityDoesNotMatter")
         List<@NotNull @Positive Long> cityIds,
         @Size(max = 255)
         @Schema(description = "Название компании. Обязательно, когда заявку создаёт админ")
@@ -68,6 +67,8 @@ public record UpsertRecruitmentRequestReq(
         @Schema(description = "Формат занятости: FULL_TIME, PART_TIME, PROJECT_WORK, OTHER. Пусто значит любой")
         RecruitmentEngagement engagement,
         @Schema(description = "Нагрузка в неделю: UP_TO_10, H10_TO_19, H20_TO_39, H40_PLUS")
-        RecruitmentWeeklyLoad weeklyLoad
+        RecruitmentWeeklyLoad weeklyLoad,
+        @Schema(description = "Город не важен. Пусто значит false")
+        Boolean cityDoesNotMatter
 ) {
 }

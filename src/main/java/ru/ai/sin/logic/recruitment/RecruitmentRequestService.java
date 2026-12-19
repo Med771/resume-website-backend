@@ -63,7 +63,7 @@ public class RecruitmentRequestService {
         applyOwner(entity, user, req.companyName(), true);
         applyFields(entity, fromUpsert(req));
         RecruitmentRequestEnt saved = requestRepo.save(entity);
-        replaceLinks(saved.getId(), req.specialityIds(), req.cityIds(), req.skillIds(), true);
+        replaceLinks(saved.getId(), req.specialityIds(), req.cityIds(), req.skillIds(), true, saved.isCityDoesNotMatter());
         return toDto(saved);
     }
 
@@ -76,7 +76,7 @@ public class RecruitmentRequestService {
         applyOwner(entity, user, body.companyName(), false);
         applyFields(entity, body);
         RecruitmentRequestEnt saved = requestRepo.save(entity);
-        replaceLinks(saved.getId(), body.specialityIds(), body.cityIds(), body.skillIds(), false);
+        replaceLinks(saved.getId(), body.specialityIds(), body.cityIds(), body.skillIds(), false, saved.isCityDoesNotMatter());
         return toDto(saved);
     }
 
@@ -100,7 +100,7 @@ public class RecruitmentRequestService {
             entity.setCompanyName(blankToNull(body.companyName()));
         }
         applyFields(entity, body);
-        replaceLinks(entity.getId(), body.specialityIds(), body.cityIds(), body.skillIds(), strict);
+        replaceLinks(entity.getId(), body.specialityIds(), body.cityIds(), body.skillIds(), strict, entity.isCityDoesNotMatter());
         return toDto(requestRepo.save(entity));
     }
 
@@ -139,10 +139,23 @@ public class RecruitmentRequestService {
             case RECRUITER -> RecruitmentRequestSpecifications.forRecruiter(requireRecruiterId(user), status);
             case STUDENT -> studentList(user, status);
         };
-        PageRequest page = PageRequest.of(
-                pageable.getPageNumber(),
-                pageable.getPageSize(),
-                Sort.by(Sort.Direction.DESC, "timestamps.createdAt"));
+        spec = spec.and(RecruitmentRequestSpecifications.matchesFilter(req));
+        PageRequest page;
+        if (user.getRole() == RoleEnum.STUDENT) {
+            Long specialityId = user.getStudent() != null && user.getStudent().getSpeciality() != null
+                    ? user.getStudent().getSpeciality().getId()
+                    : null;
+            Long cityId = user.getStudent() != null && user.getStudent().getCityCatalog() != null
+                    ? user.getStudent().getCityCatalog().getId()
+                    : null;
+            spec = spec.and(RecruitmentRequestSpecifications.studentMatchFirst(specialityId, cityId));
+            page = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+        } else {
+            page = PageRequest.of(
+                    pageable.getPageNumber(),
+                    pageable.getPageSize(),
+                    Sort.by(Sort.Direction.DESC, "timestamps.createdAt"));
+        }
         Page<RecruitmentRequestEnt> result = requestRepo.findAll(spec, page);
         return new PageResponse<>(
                 result.getContent().stream().map(this::toDto).toList(),
@@ -281,12 +294,13 @@ public class RecruitmentRequestService {
                 req.salary(),
                 req.paperwork(),
                 req.engagement(),
-                req.weeklyLoad());
+                req.weeklyLoad(),
+                req.cityDoesNotMatter());
     }
 
     private static SaveRecruitmentDraftReq emptyDraft() {
         return new SaveRecruitmentDraftReq(
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private void applyFields(RecruitmentRequestEnt entity, SaveRecruitmentDraftReq req) {
@@ -313,6 +327,7 @@ public class RecruitmentRequestService {
         entity.setPaperwork(req.paperwork());
         entity.setEngagement(req.engagement());
         entity.setWeeklyLoad(req.weeklyLoad());
+        entity.setCityDoesNotMatter(Boolean.TRUE.equals(req.cityDoesNotMatter()));
     }
 
     private void requireComplete(SaveRecruitmentDraftReq req) {
@@ -324,9 +339,12 @@ public class RecruitmentRequestService {
         if (req.studentCount() == null || req.studentCount() < 1) {
             throw new BadRequestException("Укажите число студентов");
         }
-        if (req.specialityIds() == null || req.specialityIds().isEmpty()
-                || req.cityIds() == null || req.cityIds().isEmpty()) {
-            throw new BadRequestException("Укажите специальности и города");
+        if (req.specialityIds() == null || req.specialityIds().isEmpty()) {
+            throw new BadRequestException("Укажите специальности");
+        }
+        if (!Boolean.TRUE.equals(req.cityDoesNotMatter())
+                && (req.cityIds() == null || req.cityIds().isEmpty())) {
+            throw new BadRequestException("Укажите города");
         }
     }
 
@@ -342,9 +360,12 @@ public class RecruitmentRequestService {
         if (entity.getRecruiterId() == null && blankToNull(entity.getCompanyName()) == null) {
             throw new BadRequestException("Укажите название компании");
         }
-        if (specialityLinkRepo.findByRecruitmentRequestId(entity.getId()).isEmpty()
-                || cityLinkRepo.findByRecruitmentRequestId(entity.getId()).isEmpty()) {
-            throw new BadRequestException("Укажите специальности и города");
+        if (specialityLinkRepo.findByRecruitmentRequestId(entity.getId()).isEmpty()) {
+            throw new BadRequestException("Укажите специальности");
+        }
+        if (!entity.isCityDoesNotMatter()
+                && cityLinkRepo.findByRecruitmentRequestId(entity.getId()).isEmpty()) {
+            throw new BadRequestException("Укажите города");
         }
     }
 
@@ -374,13 +395,17 @@ public class RecruitmentRequestService {
             List<Long> specialityIds,
             List<Long> cityIds,
             List<Long> skillIds,
-            boolean requirePlaces
+            boolean requirePlaces,
+            boolean cityDoesNotMatter
     ) {
         List<Long> specialities = uniqueIds(specialityIds, "специальностей");
         List<Long> cities = uniqueIds(cityIds, "городов");
         List<Long> skills = uniqueIds(skillIds, "навыков");
-        if (requirePlaces && (specialities.isEmpty() || cities.isEmpty())) {
-            throw new BadRequestException("Укажите специальности и города");
+        if (requirePlaces && specialities.isEmpty()) {
+            throw new BadRequestException("Укажите специальности");
+        }
+        if (requirePlaces && !cityDoesNotMatter && cities.isEmpty()) {
+            throw new BadRequestException("Укажите города");
         }
         if (!specialities.isEmpty() && specialityRepo.findAllById(specialities).size() != specialities.size()) {
             throw new NotFoundException("Некоторые специальности не найдены");
@@ -587,7 +612,8 @@ public class RecruitmentRequestService {
                 entity.getSalary(),
                 entity.getPaperwork(),
                 entity.getEngagement(),
-                entity.getWeeklyLoad());
+                entity.getWeeklyLoad(),
+                entity.isCityDoesNotMatter());
     }
 
     private RecruitmentResponseDTO toResponseDto(RecruitmentResponseEnt response) {

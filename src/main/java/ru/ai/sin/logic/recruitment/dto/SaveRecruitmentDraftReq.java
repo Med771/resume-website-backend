@@ -40,6 +40,7 @@ public record SaveRecruitmentDraftReq(
         Integer salary,
         RecruitmentPaperwork paperwork,
         RecruitmentEngagement engagement,
-        RecruitmentWeeklyLoad weeklyLoad
+        RecruitmentWeeklyLoad weeklyLoad,
+        Boolean cityDoesNotMatter
 ) {
 }

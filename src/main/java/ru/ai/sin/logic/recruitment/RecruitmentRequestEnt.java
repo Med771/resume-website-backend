@@ -76,6 +76,9 @@ public class RecruitmentRequestEnt {
     @Column(name = "published_to")
     private LocalDateTime publishedTo;
 
+    @Column(name = "city_does_not_matter", nullable = false)
+    private boolean cityDoesNotMatter = false;
+
     @Column(nullable = false)
     private boolean paid = false;
 
