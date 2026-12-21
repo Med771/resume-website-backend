@@ -43,3 +43,24 @@ jobs:
 
             docker compose up -d --build "$SERVICE"
             docker compose ps "$SERVICE"
+
+  deploy-test:
+    if: github.ref_name == 'develop'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy test backend
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY_TEST }}
+          port: ${{ vars.VPS_PORT_TEST }}
+          script: |
+            set -e
+            cd /root/resume-website/backend
+            git fetch origin
+            git reset --hard origin/develop
+            cd /root/resume-website
+            docker compose up -d --build backend
+            docker compose ps backend
