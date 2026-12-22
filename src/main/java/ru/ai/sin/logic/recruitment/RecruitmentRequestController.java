@@ -35,14 +35,14 @@ public class RecruitmentRequestController {
 
     private final RecruitmentRequestService recruitmentRequestService;
 
-    @Operation(summary = "Создать заявку", description = "Работодатель только со статусом APPROVED. Админ без recruiterId создаёт свою заявку и передаёт companyName. С recruiterId админ создаёт заявку от лица одобренного работодателя.")
+    @Operation(summary = "Создать заявку", description = "Работодатель только со статусом APPROVED. Название заявки — title, устаревший дубль — companyName. Компания работодателя в ответе — recruiterCompanyName. Админ без recruiterId создаёт свою заявку и передаёт title или companyName. С recruiterId админ создаёт заявку от лица одобренного работодателя.")
     @PostMapping
     @PreAuthorize("hasAnyRole('RECRUITER', 'ADMIN')")
     public ResponseEntity<RecruitmentRequestDTO> create(@Valid @RequestBody UpsertRecruitmentRequestReq req) {
         return ResponseEntity.status(HttpStatus.CREATED).body(recruitmentRequestService.create(req));
     }
 
-    @Operation(summary = "Сохранить черновик", description = "Поля можно не заполнять. Черновик виден владельцу и админу, студент его не видит. Админ может передать recruiterId и сохранить черновик от лица одобренного работодателя.")
+    @Operation(summary = "Сохранить черновик", description = "Поля можно не заполнять. Название заявки — title, устаревший дубль — companyName. Черновик виден владельцу и админу, студент его не видит. Админ может передать recruiterId и сохранить черновик от лица одобренного работодателя.")
     @PostMapping("/drafts")
     @PreAuthorize("hasAnyRole('RECRUITER', 'ADMIN')")
     public ResponseEntity<RecruitmentRequestDTO> saveDraft(

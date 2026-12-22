@@ -127,6 +127,23 @@ class RecruitmentRequestServiceTest {
 
         assertThat(savedRequest().getCompanyName()).isEqualTo("Career Track");
         assertThat(dto.companyName()).isEqualTo("Career Track");
+        assertThat(dto.title()).isEqualTo("Career Track");
+        assertThat(dto.recruiterCompanyName()).isEqualTo("Контур");
+    }
+
+    @Test
+    void create_recruiterTitleField_savedWhenCompanyNameEmpty() {
+        when(userTools.findCurrentUserFetchingLinks()).thenReturn(Optional.of(recruiter(AccountStatus.APPROVED, recruiterId)));
+        stubSave();
+        stubPlaces();
+        profileCompany("Контур");
+
+        RecruitmentRequestDTO dto = service.create(requestWithExplicitTitle("Career Track"));
+
+        assertThat(savedRequest().getCompanyName()).isEqualTo("Career Track");
+        assertThat(dto.companyName()).isEqualTo("Career Track");
+        assertThat(dto.title()).isEqualTo("Career Track");
+        assertThat(dto.recruiterCompanyName()).isEqualTo("Контур");
     }
 
     @Test
@@ -176,6 +193,8 @@ class RecruitmentRequestServiceTest {
 
         assertThat(savedRequest().getCompanyName()).isNull();
         assertThat(dto.companyName()).isEqualTo("Контур");
+        assertThat(dto.title()).isEqualTo("Контур");
+        assertThat(dto.recruiterCompanyName()).isEqualTo("Контур");
     }
 
     @Test
@@ -225,6 +244,8 @@ class RecruitmentRequestServiceTest {
         assertThat(savedRequest().getRecruiterId()).isNull();
         assertThat(dto.recruiterId()).isNull();
         assertThat(dto.companyName()).isEqualTo("Карьерный центр");
+        assertThat(dto.title()).isEqualTo("Карьерный центр");
+        assertThat(dto.recruiterCompanyName()).isNull();
     }
 
     @Test
@@ -240,6 +261,8 @@ class RecruitmentRequestServiceTest {
         assertThat(savedRequest().getRecruiterId()).isEqualTo(recruiterId);
         assertThat(dto.recruiterId()).isEqualTo(recruiterId);
         assertThat(dto.companyName()).isEqualTo("Контур");
+        assertThat(dto.title()).isEqualTo("Контур");
+        assertThat(dto.recruiterCompanyName()).isEqualTo("Контур");
     }
 
     @Test
@@ -349,7 +372,7 @@ class RecruitmentRequestServiceTest {
         });
 
         RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null));
 
         assertThat(dto.status()).isEqualTo(RecruitmentRequestStatus.DRAFT);
         assertThat(dto.tasks()).isNull();
@@ -431,7 +454,7 @@ class RecruitmentRequestServiceTest {
 
         RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, true, null, null, null));
+                null, null, null, null, null, true, null, null, null, null));
 
         assertThat(savedRequest().isCityDoesNotMatter()).isTrue();
         assertThat(dto.cityDoesNotMatter()).isTrue();
@@ -484,7 +507,7 @@ class RecruitmentRequestServiceTest {
 
         RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                false, 100000, null, null, null, null, null, null, null));
+                false, 100000, null, null, null, null, null, null, null, null));
 
         assertThat(dto.paid()).isFalse();
         assertThat(dto.salary()).isNull();
@@ -542,7 +565,7 @@ class RecruitmentRequestServiceTest {
 
         RecruitmentRequestDTO dto = service.saveDraft(new SaveRecruitmentDraftReq(
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                false, 100000, null, null, null, null, RecruitmentPayPeriod.HOUR, RecruitmentSalaryTax.GROSS, null));
+                false, 100000, null, null, null, null, RecruitmentPayPeriod.HOUR, RecruitmentSalaryTax.GROSS, null, null));
 
         assertThat(dto.salary()).isNull();
         assertThat(dto.payPeriod()).isNull();
@@ -854,7 +877,7 @@ class RecruitmentRequestServiceTest {
         service.update(requestId, new SaveRecruitmentDraftReq(
                 "задачи", "требования", "условия", 2, null, null, null, null,
                 past, null,
-                List.of(1L), List.of(1L), null, null, null, null, null, null, null, null, null, null, null));
+                List.of(1L), List.of(1L), null, null, null, null, null, null, null, null, null, null, null, null));
 
         assertThat(request.getPublishedFrom()).isEqualTo(past);
     }
@@ -1003,13 +1026,13 @@ class RecruitmentRequestServiceTest {
     private static UpsertRecruitmentRequestReq requestForRecruiter(UUID ownerId, String companyName) {
         return new UpsertRecruitmentRequestReq(
                 "задачи", "требования", "условия", 2, null, null, null, null, null, null,
-                List.of(1L), List.of(1L), companyName, null, null, null, null, null, null, null, null, null, ownerId);
+                List.of(1L), List.of(1L), companyName, null, null, null, null, null, null, null, null, null, ownerId, null);
     }
 
     private static SaveRecruitmentDraftReq draftForRecruiter(UUID ownerId) {
         return new SaveRecruitmentDraftReq(
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, ownerId);
+                null, null, null, null, null, null, null, null, ownerId, null);
     }
 
     private static SaveRecruitmentDraftReq paidDraft(
@@ -1021,25 +1044,31 @@ class RecruitmentRequestServiceTest {
     ) {
         return new SaveRecruitmentDraftReq(
                 null, null, null, null, format, null, null, null, null, null, null, null, null, null,
-                true, salary, null, engagement, null, null, payPeriod, salaryTax, null);
+                true, salary, null, engagement, null, null, payPeriod, salaryTax, null, null);
     }
 
     private static SaveRecruitmentDraftReq draftWithWindow(LocalDateTime publishedFrom, LocalDateTime publishedTo) {
         return new SaveRecruitmentDraftReq(
                 null, null, null, null, null, null, null, null, publishedFrom, publishedTo,
-                null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static SaveRecruitmentDraftReq draftWithTitle(String title) {
         return new SaveRecruitmentDraftReq(
                 "задачи", "требования", "условия", 2, null, null, null, null, null, null,
-                List.of(1L), List.of(1L), title, null, null, null, null, null, null, null, null, null, null);
+                List.of(1L), List.of(1L), title, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static UpsertRecruitmentRequestReq requestWithTitle(String title) {
         return new UpsertRecruitmentRequestReq(
                 "задачи", "требования", "условия", 2, null, null, null, null, null, null,
-                List.of(1L), List.of(1L), title, null, null, null, null, null, null, null, null, null, null);
+                List.of(1L), List.of(1L), title, null, null, null, null, null, null, null, null, null, null, null);
+    }
+
+    private static UpsertRecruitmentRequestReq requestWithExplicitTitle(String title) {
+        return new UpsertRecruitmentRequestReq(
+                "задачи", "требования", "условия", 2, null, null, null, null, null, null,
+                List.of(1L), List.of(1L), null, null, null, null, null, null, null, null, null, null, null, title);
     }
 
     private RecruitmentRequestEnt openRequest() {
@@ -1086,6 +1115,6 @@ class RecruitmentRequestServiceTest {
     private ru.ai.sin.logic.recruitment.dto.UpsertRecruitmentRequestReq sampleReq() {
         return new ru.ai.sin.logic.recruitment.dto.UpsertRecruitmentRequestReq(
                 "задачи", "требования", "условия", 2, null, null, null, null, null, null,
-                java.util.List.of(1L), java.util.List.of(1L), null, null, null, null, null, null, null, null, null, null, null);
+                java.util.List.of(1L), java.util.List.of(1L), null, null, null, null, null, null, null, null, null, null, null, null);
     }
 }

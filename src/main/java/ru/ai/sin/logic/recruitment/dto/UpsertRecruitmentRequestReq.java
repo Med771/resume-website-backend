@@ -55,8 +55,9 @@ public record UpsertRecruitmentRequestReq(
         List<@NotNull @Positive Long> specialityIds,
         @Schema(description = "Города из справочника. Можно не передавать, если cityDoesNotMatter")
         List<@NotNull @Positive Long> cityIds,
+        @Deprecated
         @Size(max = 255)
-        @Schema(description = "Название компании. Обязательно, когда админ создаёт свою открытую заявку без recruiterId")
+        @Schema(deprecated = true, description = "Устарело. Название заявки. Новое имя — title. Обязательно, когда админ создаёт свою открытую заявку без recruiterId и не передал title.")
         String companyName,
         @Schema(description = "Навыки из справочника студента. Можно не передавать")
         List<@NotNull @Positive Long> skillIds,
@@ -78,6 +79,9 @@ public record UpsertRecruitmentRequestReq(
         @Schema(description = "GROSS или NET. Можно не передавать")
         RecruitmentSalaryTax salaryTax,
         @Schema(description = "Карточка работодателя. Админ может передать, чтобы создать заявку от его лица. Можно не передавать")
-        UUID recruiterId
+        UUID recruiterId,
+        @Size(max = 255)
+        @Schema(description = "Название заявки. Если пусто, берётся companyName. Можно не передавать")
+        String title
 ) {
 }

@@ -65,7 +65,7 @@ public class RecruitmentRequestService {
         UserEnt user = currentUser();
         RecruitmentRequestEnt entity = new RecruitmentRequestEnt();
         entity.setStatus(RecruitmentRequestStatus.OPEN);
-        applyOwner(entity, user, req.companyName(), req.recruiterId(), true);
+        applyOwner(entity, user, requestTitle(req.title(), req.companyName()), req.recruiterId(), true);
         applyFields(entity, fromUpsert(req));
         RecruitmentRequestEnt saved = requestRepo.save(entity);
         replaceLinks(saved.getId(), req.specialityIds(), req.cityIds(), req.skillIds(), true, saved.isCityDoesNotMatter());
@@ -78,7 +78,7 @@ public class RecruitmentRequestService {
         SaveRecruitmentDraftReq body = req == null ? emptyDraft() : req;
         RecruitmentRequestEnt entity = new RecruitmentRequestEnt();
         entity.setStatus(RecruitmentRequestStatus.DRAFT);
-        applyOwner(entity, user, body.companyName(), body.recruiterId(), false);
+        applyOwner(entity, user, requestTitle(body.title(), body.companyName()), body.recruiterId(), false);
         applyFields(entity, body);
         RecruitmentRequestEnt saved = requestRepo.save(entity);
         replaceLinks(saved.getId(), body.specialityIds(), body.cityIds(), body.skillIds(), false, saved.isCityDoesNotMatter());
@@ -99,10 +99,11 @@ public class RecruitmentRequestService {
         if (strict) {
             requireComplete(body);
         }
+        String title = requestTitle(body.title(), body.companyName());
         if (entity.getRecruiterId() == null) {
-            entity.setCompanyName(strict ? requireCompanyName(body.companyName()) : blankToNull(body.companyName()));
+            entity.setCompanyName(strict ? requireCompanyName(title) : blankToNull(title));
         } else {
-            entity.setCompanyName(blankToNull(body.companyName()));
+            entity.setCompanyName(blankToNull(title));
         }
         applyFields(entity, body);
         replaceLinks(entity.getId(), body.specialityIds(), body.cityIds(), body.skillIds(), strict, entity.isCityDoesNotMatter());
@@ -325,12 +326,13 @@ public class RecruitmentRequestService {
                 req.cityDoesNotMatter(),
                 req.payPeriod(),
                 req.salaryTax(),
-                req.recruiterId());
+                req.recruiterId(),
+                req.title());
     }
 
     private static SaveRecruitmentDraftReq emptyDraft() {
         return new SaveRecruitmentDraftReq(
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private void applyFields(RecruitmentRequestEnt entity, SaveRecruitmentDraftReq req) {
@@ -590,6 +592,11 @@ public class RecruitmentRequestService {
         return user.getRecruiter().getId();
     }
 
+    private static String requestTitle(String title, String companyName) {
+        String resolved = blankToNull(title);
+        return resolved != null ? resolved : companyName;
+    }
+
     private static String requireCompanyName(String companyName) {
         if (companyName == null || companyName.isBlank()) {
             throw new BadRequestException("Укажите название компании");
@@ -614,11 +621,14 @@ public class RecruitmentRequestService {
     }
 
     private RecruitmentRequestDTO toDto(RecruitmentRequestEnt entity) {
+        String recruiterCompanyName = entity.getRecruiterId() == null
+                ? null
+                : recruiterRepo.findById(entity.getRecruiterId())
+                        .map(RecruiterEnt::getCompanyName)
+                        .orElse(null);
         String companyName = blankToNull(entity.getCompanyName());
-        if (companyName == null && entity.getRecruiterId() != null) {
-            companyName = recruiterRepo.findById(entity.getRecruiterId())
-                    .map(RecruiterEnt::getCompanyName)
-                    .orElse(null);
+        if (companyName == null) {
+            companyName = recruiterCompanyName;
         }
         List<Long> specialityIds = specialityLinkRepo.findByRecruitmentRequestId(entity.getId()).stream()
                 .map(RecruitmentRequestSpecialityEnt::getSpecialityId)
@@ -657,7 +667,9 @@ public class RecruitmentRequestService {
                 entity.getWeeklyLoad(),
                 entity.isCityDoesNotMatter(),
                 entity.getPayPeriod(),
-                entity.getSalaryTax());
+                entity.getSalaryTax(),
+                companyName,
+                recruiterCompanyName);
     }
 
     private RecruitmentResponseDTO toResponseDto(RecruitmentResponseEnt response) {

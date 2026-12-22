@@ -1,5 +1,6 @@
 package ru.ai.sin.logic.recruitment.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import ru.ai.sin.models.enums.CooperationFormat;
 import ru.ai.sin.models.enums.RecruitmentEngagement;
 import ru.ai.sin.models.enums.RecruitmentPaperwork;
@@ -15,6 +16,8 @@ import java.util.UUID;
 public record RecruitmentRequestDTO(
         UUID id,
         UUID recruiterId,
+        @Deprecated
+        @Schema(deprecated = true, description = "Устарело. Название заявки. Поле остаётся в ответе, новое имя — title.")
         String companyName,
         String tasks,
         String qualificationRequirements,
@@ -37,6 +40,10 @@ public record RecruitmentRequestDTO(
         RecruitmentWeeklyLoad weeklyLoad,
         boolean cityDoesNotMatter,
         RecruitmentPayPeriod payPeriod,
-        RecruitmentSalaryTax salaryTax
+        RecruitmentSalaryTax salaryTax,
+        @Schema(description = "Название заявки. Дубль companyName.")
+        String title,
+        @Schema(description = "Название компании работодателя. У своей заявки админа пусто.")
+        String recruiterCompanyName
 ) {
 }

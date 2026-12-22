@@ -35,7 +35,9 @@ public record SaveRecruitmentDraftReq(
         LocalDateTime publishedTo,
         List<@Positive Long> specialityIds,
         List<@Positive Long> cityIds,
+        @Deprecated
         @Size(max = 255)
+        @Schema(deprecated = true, description = "Устарело. Название заявки. Новое имя — title.")
         String companyName,
         List<@Positive Long> skillIds,
         Boolean paid,
@@ -48,6 +50,9 @@ public record SaveRecruitmentDraftReq(
         RecruitmentPayPeriod payPeriod,
         RecruitmentSalaryTax salaryTax,
         @Schema(description = "Карточка работодателя. Админ может передать при создании черновика от его лица. На правке не читается")
-        UUID recruiterId
+        UUID recruiterId,
+        @Size(max = 255)
+        @Schema(description = "Название заявки. Если пусто, берётся companyName. Можно не передавать")
+        String title
 ) {
 }
