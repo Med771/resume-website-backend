@@ -93,6 +93,8 @@ class StudentServiceImplDeleteTest {
     private StudentReviewState studentReviewState;
     @Mock
     private ru.ai.sin.logic.student.version.StudentProfileVersionService profileVersions;
+    @Mock
+    private ru.ai.sin.logic.account.AccountEmailService accountEmailService;
 
     @InjectMocks
     private StudentServiceImpl studentService;

@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import ru.ai.sin.exception.models.BadRequestException;
 import ru.ai.sin.exception.models.NotFoundException;
 import ru.ai.sin.helper.SecurityHelper;
+import ru.ai.sin.logic.account.AccountEmailService;
 import ru.ai.sin.logic.city.CityCatalog;
 import ru.ai.sin.logic.company.CompanyEnt;
 import ru.ai.sin.logic.company.CompanyRepo;
@@ -83,6 +84,7 @@ public class StudentProfileVersionService {
     private final ObjectMapper objectMapper;
     private final CityCatalog cityCatalog;
     private final Clock clock;
+    private final AccountEmailService accountEmailService;
 
     @Transactional(readOnly = true)
     public boolean hasPublishedVersion(UUID studentId) {
@@ -725,6 +727,7 @@ public class StudentProfileVersionService {
         }
         StudentProfileScoring.applyTo(student);
         studentRepo.save(student);
+        accountEmailService.syncStudentEmail(student.getId(), snap.getEmail());
         experienceRepo.deleteByStudent_Id(student.getId());
         institutionRepo.deleteByStudent_Id(student.getId());
         portfolioRepo.deleteByStudent_Id(student.getId());

@@ -22,6 +22,7 @@ import ru.ai.sin.exception.models.ForbiddenException;
 import ru.ai.sin.exception.models.TooManyRequestsException;
 import ru.ai.sin.helper.JwtHelper;
 import ru.ai.sin.helper.SecurityHelper;
+import ru.ai.sin.logic.account.AccountEmailService;
 import ru.ai.sin.logic.city.CityCatalog;
 import ru.ai.sin.logic.city.CityEnt;
 import ru.ai.sin.logic.city.CityRepo;
@@ -50,6 +51,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -74,6 +76,8 @@ class StudentRegistrationServiceImplTest {
     private UserRepo userRepo;
     @Mock
     private StudentRepo studentRepo;
+    @Mock
+    private ru.ai.sin.logic.recruiter.RecruiterRepo recruiterRepo;
     @Mock
     private CityRepo cityRepo;
     @Mock
@@ -122,6 +126,7 @@ class StudentRegistrationServiceImplTest {
                 verificationOtpMailer,
                 userRepo,
                 studentRepo,
+                new AccountEmailService(userRepo, studentRepo, recruiterRepo),
                 new CityCatalog(cityRepo),
                 passwordEncoder,
                 authenticationManager,
@@ -161,6 +166,61 @@ class StudentRegistrationServiceImplTest {
 
         assertThatThrownBy(() -> service.registerAndIssueTokens(baseReq(), httpRequest))
                 .isInstanceOf(TooManyRequestsException.class);
+    }
+
+    @Test
+    void register_unverifiedRegistrationEmail_replacesAccount() {
+        UserEnt existing = new UserEnt(RoleEnum.STUDENT, "Old", "olduser", "hash");
+        existing.setId(UUID.fromString("22222222-2222-2222-2222-222222222222"));
+        existing.setEmailVerified(false);
+        existing.setAccountStatus(AccountStatus.REGISTRATION);
+        StudentEnt oldCard = new StudentEnt();
+        oldCard.setId(UUID.fromString("33333333-3333-3333-3333-333333333333"));
+        existing.setStudent(oldCard);
+        when(userRepo.findFrontendUsersByNormalizedEmail(
+                "ivan@test.local", List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER)))
+                .thenReturn(List.of(existing))
+                .thenReturn(List.of());
+        when(studentRepo.save(any(StudentEnt.class))).thenAnswer(invocation -> {
+            StudentEnt student = invocation.getArgument(0);
+            student.setId(UUID.fromString("44444444-4444-4444-4444-444444444444"));
+            return student;
+        });
+        when(userRepo.save(any(UserEnt.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        stubSuccessfulAuth("newuser_x");
+
+        service.registerAndIssueTokens(baseReq(), httpRequest);
+
+        verify(userRepo).delete(existing);
+        verify(studentRepo).deleteById(oldCard.getId());
+        verify(studentRepo).save(any(StudentEnt.class));
+    }
+
+    @Test
+    void register_inRevisionEmail_throwsEmailTaken() {
+        UserEnt existing = new UserEnt(RoleEnum.STUDENT, "Old", "olduser", "hash");
+        existing.setEmailVerified(false);
+        existing.setAccountStatus(AccountStatus.IN_REVISION);
+        when(userRepo.findFrontendUsersByNormalizedEmail(
+                "ivan@test.local", List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER)))
+                .thenReturn(List.of(existing));
+
+        assertEmailTaken(() -> service.registerAndIssueTokens(baseReq(), httpRequest));
+        verify(userRepo, never()).delete(any(UserEnt.class));
+    }
+
+    @Test
+    void register_verifiedEmail_throwsEmailTaken() {
+        UserEnt existing = new UserEnt(RoleEnum.STUDENT, "Old", "olduser", "hash");
+        existing.setEmailVerified(true);
+        existing.setAccountStatus(AccountStatus.REGISTRATION);
+        when(userRepo.findFrontendUsersByNormalizedEmail(
+                "ivan@test.local", List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER)))
+                .thenReturn(List.of(existing));
+
+        assertEmailTaken(() -> service.registerAndIssueTokens(baseReq(), httpRequest));
+        verify(userRepo, never()).delete(any(UserEnt.class));
+        verify(studentRepo, never()).save(any());
     }
 
     @Test
@@ -238,7 +298,7 @@ class StudentRegistrationServiceImplTest {
         assertThat(savedUser.getStudent()).isSameAs(draft);
 
         ArgumentCaptor<String> otpCode = ArgumentCaptor.forClass(String.class);
-        verify(userRepo).findFrontendUsersByNormalizedEmail(
+        verify(userRepo, times(2)).findFrontendUsersByNormalizedEmail(
                 "ivan@test.local", List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER));
         verify(verificationOtpMailer).trySendStudentEmailOtp(eq("ivan@test.local"), otpCode.capture(), eq(15));
         assertThat(otpCode.getValue()).matches("\\d{4}");

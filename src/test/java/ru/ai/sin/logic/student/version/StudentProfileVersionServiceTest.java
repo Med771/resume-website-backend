@@ -80,6 +80,8 @@ class StudentProfileVersionServiceTest {
     private SecurityHelper securityHelper;
     @Mock
     private CityCatalog cityCatalog;
+    @Mock
+    private ru.ai.sin.logic.account.AccountEmailService accountEmailService;
 
     private final List<StudentProfileVersionEnt> rows = new ArrayList<>();
     private Clock clock;
@@ -98,7 +100,8 @@ class StudentProfileVersionServiceTest {
         ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
         service = new StudentProfileVersionService(
                 versionRepo, studentRepo, userRepo, experienceRepo, institutionRepo, portfolioRepo,
-                skillRepo, specialityRepo, companyRepo, educationRepo, securityHelper, mapper, cityCatalog, clock);
+                skillRepo, specialityRepo, companyRepo, educationRepo, securityHelper, mapper, cityCatalog, clock,
+                accountEmailService);
         student = new StudentEnt();
         student.setId(STUDENT_ID);
         student.setBio("old bio");
@@ -352,7 +355,8 @@ class StudentProfileVersionServiceTest {
         ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
         return new StudentProfileVersionService(
                 versionRepo, studentRepo, userRepo, experienceRepo, institutionRepo, portfolioRepo,
-                skillRepo, specialityRepo, companyRepo, educationRepo, securityHelper, mapper, cityCatalog, clock);
+                skillRepo, specialityRepo, companyRepo, educationRepo, securityHelper, mapper, cityCatalog, clock,
+                accountEmailService);
     }
 
     private Optional<StudentProfileVersionEnt> latest(UUID studentId) {

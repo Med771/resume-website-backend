@@ -9,6 +9,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.multipart.MultipartFile;
 import ru.ai.sin.exception.models.ForbiddenException;
 import ru.ai.sin.helper.AccountAccessHelper;
+import ru.ai.sin.logic.account.AccountEmailService;
 import ru.ai.sin.helper.FileHelper;
 import ru.ai.sin.helper.SecurityHelper;
 import ru.ai.sin.logic.recruiter.dto.PatchRecruiterReq;
@@ -51,6 +52,8 @@ class RecruiterServiceImplTest {
     @Mock
     private RecruiterDeletionService recruiterDeletionService;
     @Mock
+    private AccountEmailService accountEmailService;
+    @Mock
     private MultipartFile file;
 
     private RecruiterServiceImpl service;
@@ -66,7 +69,8 @@ class RecruiterServiceImplTest {
                 fileHelper,
                 securityHelper,
                 accountAccessHelper,
-                recruiterDeletionService);
+                recruiterDeletionService,
+                accountEmailService);
     }
 
     @Test
@@ -92,6 +96,18 @@ class RecruiterServiceImplTest {
 
         assertThat(dto.firstName()).isEqualTo("New");
         assertThat(dto.username()).isEqualTo("ann_user");
+    }
+
+    @Test
+    void patchEmail_syncsAccountEmail() {
+        RecruiterEnt recruiter = recruiter();
+        when(recruiterTools.getRecruiterOrThrow(ID)).thenReturn(recruiter);
+        when(userRepo.findByRecruiter_Id(ID)).thenReturn(Optional.of(owner()));
+
+        service.patch(ID, new PatchRecruiterReq(
+                null, null, null, null, "new@test.local", null, null, null, null, null));
+
+        verify(accountEmailService).syncRecruiterEmail(ID, "new@test.local");
     }
 
     @Test

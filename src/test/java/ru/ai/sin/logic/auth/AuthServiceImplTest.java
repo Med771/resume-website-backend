@@ -32,7 +32,10 @@ import ru.ai.sin.logic.auth.dto.TokenPair;
 import ru.ai.sin.logic.registration.EmailOtpAttemptLimiter;
 import ru.ai.sin.logic.registration.RegistrationPasswordPolicy;
 import ru.ai.sin.logic.verification.VerificationOtpMailer;
+import ru.ai.sin.logic.account.AccountEmailService;
+import ru.ai.sin.logic.recruiter.RecruiterRepo;
 import ru.ai.sin.logic.student.StudentEnt;
+import ru.ai.sin.logic.student.StudentRepo;
 import ru.ai.sin.logic.user.UserEnt;
 import ru.ai.sin.logic.user.UserRepo;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -79,6 +82,10 @@ class AuthServiceImplTest {
 
     @Mock
     private UserRepo userRepo;
+    @Mock
+    private StudentRepo studentRepo;
+    @Mock
+    private RecruiterRepo recruiterRepo;
 
     @Mock
     private PasswordEncoder passwordEncoder;
@@ -115,7 +122,8 @@ class AuthServiceImplTest {
                 registrationPasswordPolicy,
                 emailOtpAttemptLimiter,
                 mailProperties,
-                verificationOtpMailer);
+                verificationOtpMailer,
+                new AccountEmailService(userRepo, studentRepo, recruiterRepo));
     }
 
     @Test
@@ -446,7 +454,17 @@ class AuthServiceImplTest {
         assertThat(user.isEmailVerified()).isFalse();
         assertThat(user.getRegistrationPhone()).isEqualTo("+79991112233");
         assertThat(me.emailVerified()).isFalse();
-        assertThat(user.getStudent().getUserInformation().getEmail()).isEqualTo("card@a.ru");
+        assertThat(user.getStudent().getUserInformation().getEmail()).isEqualTo("new@a.ru");
+    }
+
+    @Test
+    void checkEmail_unverifiedRegistration_returnsFalse() {
+        UserEnt student = new UserEnt(RoleEnum.STUDENT, "Student", "student", "hash");
+        student.setEmailVerified(false);
+        student.setAccountStatus(AccountStatus.REGISTRATION);
+        when(userRepo.findFrontendUsersByNormalizedEmail(eq("ivan@test.local"), any())).thenReturn(List.of(student));
+
+        assertThat(authService.checkEmail(new CheckEmailReq("ivan@test.local")).taken()).isFalse();
     }
 
     private static UserEnt accountUser(String registrationEmail, boolean verified) {

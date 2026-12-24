@@ -16,7 +16,7 @@
 | POST | `/auth/refresh` | новый access по refresh-cookie |
 | POST | `/auth/logout` | сбросить cookie |
 | GET | `/auth/me` | текущая сессия; почта и телефон учётки; без cookie — 401 |
-| PATCH | `/auth/me` | S, R: почта и телефон учётки, карточку не меняет |
+| PATCH | `/auth/me` | S, R: почта и телефон учётки; почта пишется и в карточку |
 | POST | `/auth/admin/login` | вход админа |
 | POST | `/auth/admin/refresh` | обновить access админа |
 | POST | `/auth/admin/logout` | выход админа |

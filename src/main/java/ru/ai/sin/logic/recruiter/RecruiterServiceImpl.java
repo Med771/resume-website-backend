@@ -17,6 +17,7 @@ import ru.ai.sin.models.PageResponse;
 import ru.ai.sin.exception.models.BadRequestException;
 
 import ru.ai.sin.helper.AccountAccessHelper;
+import ru.ai.sin.logic.account.AccountEmailService;
 import ru.ai.sin.helper.FileHelper;
 import ru.ai.sin.helper.SecurityHelper;
 
@@ -53,6 +54,7 @@ public class RecruiterServiceImpl implements RecruiterService {
     private final AccountAccessHelper accountAccessHelper;
 
     private final RecruiterDeletionService recruiterDeletionService;
+    private final AccountEmailService accountEmailService;
 
     @Override
     @Transactional(readOnly = true)
@@ -112,6 +114,7 @@ public class RecruiterServiceImpl implements RecruiterService {
         RecruiterEnt recruiterEnt = recruiterTools.getRecruiterOrThrow(id);
 
         recruiterMapper.updateEntityFromDto(updateRecruiterReq, recruiterEnt);
+        accountEmailService.syncRecruiterEmail(id, updateRecruiterReq.email());
 
         RecruiterDTO recruiterDTO = toDto(recruiterEnt);
 
@@ -127,6 +130,7 @@ public class RecruiterServiceImpl implements RecruiterService {
         RecruiterEnt recruiterEnt = recruiterTools.getRecruiterOrThrow(id);
 
         recruiterMapper.patchEntityFromDto(patchRecruiterReq, recruiterEnt);
+        accountEmailService.syncRecruiterEmail(id, patchRecruiterReq.email());
 
         RecruiterDTO recruiterDTO = toDto(recruiterEnt);
 

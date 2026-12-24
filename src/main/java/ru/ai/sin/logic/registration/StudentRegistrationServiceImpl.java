@@ -17,6 +17,7 @@ import ru.ai.sin.exception.models.ForbiddenException;
 import ru.ai.sin.helper.JwtHelper;
 import ru.ai.sin.helper.ParticipantDisplayNames;
 import ru.ai.sin.helper.SecurityHelper;
+import ru.ai.sin.logic.account.AccountEmailService;
 import ru.ai.sin.logic.auth.dto.TokenPair;
 import ru.ai.sin.logic.city.CityCatalog;
 import ru.ai.sin.logic.registration.dto.StudentAccountRegistrationReq;
@@ -31,8 +32,6 @@ import ru.ai.sin.models.enums.AccountStatus;
 import ru.ai.sin.models.enums.RoleEnum;
 
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
 
 @Slf4j
@@ -50,6 +49,7 @@ public class StudentRegistrationServiceImpl implements StudentRegistrationServic
 
     private final UserRepo userRepo;
     private final StudentRepo studentRepo;
+    private final AccountEmailService accountEmailService;
     private final CityCatalog cityCatalog;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
@@ -79,7 +79,8 @@ public class StudentRegistrationServiceImpl implements StudentRegistrationServic
         if (registrationProperties.isReservedUsername(username, userProperties)) {
             throw new BadRequestException("Этот логин зарезервирован");
         }
-        if (isEmailTaken(email)) {
+        accountEmailService.releaseReplaceable(email);
+        if (accountEmailService.taken(email)) {
             throw emailTaken();
         }
 
@@ -222,12 +223,6 @@ public class StudentRegistrationServiceImpl implements StudentRegistrationServic
         student.setContactInformation(contact);
 
         return student;
-    }
-
-    private boolean isEmailTaken(String email) {
-        String normalized = email.trim().toLowerCase(Locale.ROOT);
-        return !userRepo.findFrontendUsersByNormalizedEmail(
-                normalized, List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER)).isEmpty();
     }
 
     private static BadRequestException emailTaken() {

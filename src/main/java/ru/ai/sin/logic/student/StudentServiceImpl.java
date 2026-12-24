@@ -21,6 +21,7 @@ import ru.ai.sin.exception.models.ProfileIncompleteException;
 import ru.ai.sin.helper.AccountAccessHelper;
 import ru.ai.sin.helper.FileHelper;
 import ru.ai.sin.helper.SecurityHelper;
+import ru.ai.sin.logic.account.AccountEmailService;
 import ru.ai.sin.logic.account.StudentReviewState;
 import ru.ai.sin.logic.city.CityCatalog;
 import ru.ai.sin.logic.analytics.StudentProfileChangeRecorder;
@@ -90,6 +91,7 @@ public class StudentServiceImpl implements StudentService {
     private final StudentProfileChangeRecorder studentProfileChangeRecorder;
     private final StudentProfileVersionService profileVersions;
     private final CityCatalog cityCatalog;
+    private final AccountEmailService accountEmailService;
 
     /**
      * Один read-only boundary на загрузку + маппинг: {@link StudentTools#getStudentOrThrow} завершает свой вложенный tx,
@@ -266,6 +268,7 @@ public class StudentServiceImpl implements StudentService {
         SpecialityEnt specialityEnt = specialityTools.getSpecialityOrThrow(updateStudentReq.specialityId());
 
         studentMapper.updateEntityFromDto(updateStudentReq, studentEnt);
+        accountEmailService.syncStudentEmail(id, updateStudentReq.email());
 
         if (studentEnt.getContactInformation() == null) {
             studentEnt.setContactInformation(new ContactInformation());
@@ -300,6 +303,7 @@ public class StudentServiceImpl implements StudentService {
     @Transactional
     public StudentDTO patch(UUID id, PatchStudentReq patchStudentReq) {
         if (profileVersions.captureAdminCard(id, patchStudentReq)) {
+            accountEmailService.syncStudentEmail(id, patchStudentReq.email());
             return profileVersions.draftCard(studentTools.getStudentOrThrow(id)).orElseThrow();
         }
         StudentEnt studentEnt = studentTools.getStudentOrThrow(id);
@@ -335,6 +339,7 @@ public class StudentServiceImpl implements StudentService {
         }
 
         StudentProfileScoring.applyTo(studentEnt);
+        accountEmailService.syncStudentEmail(id, patchStudentReq.email());
 
         profileVersions.rememberLiveApproved(id);
         StudentDTO studentDTO = studentTools.mapToDTO(studentEnt);
@@ -362,6 +367,7 @@ public class StudentServiceImpl implements StudentService {
         boolean reviewChange = changedFields.stream().anyMatch(field -> !LIVE_PREFERENCE_FIELDS.contains(field));
         if (reviewChange && profileVersions.captureCardPatch(studentEnt.getId(), req)) {
             applyLivePreferenceFields(studentEnt, req);
+            accountEmailService.syncStudentEmail(studentEnt.getId(), req.email());
             studentReviewState.onStudentSelfEdit(studentEnt);
             studentProfileChangeRecorder.record(
                     studentEnt.getId(), "/student/me", "card", "update", null, changedFields);
@@ -390,6 +396,7 @@ public class StudentServiceImpl implements StudentService {
                 req.publicProfileConsent());
 
         StudentProfileScoring.applyTo(studentEnt);
+        accountEmailService.syncStudentEmail(studentEnt.getId(), req.email());
         if (reviewChange) {
             studentReviewState.onStudentSelfEdit(studentEnt);
         } else if (changedFields.stream().anyMatch(LIVE_PREFERENCE_FIELDS::contains)) {

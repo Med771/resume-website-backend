@@ -21,6 +21,7 @@ import ru.ai.sin.exception.models.NotFoundException;
 import ru.ai.sin.helper.AuthRoleGuard;
 import ru.ai.sin.helper.JwtHelper;
 import ru.ai.sin.helper.SecurityHelper;
+import ru.ai.sin.logic.account.AccountEmailService;
 import ru.ai.sin.logic.auth.dto.AuthMeDTO;
 import ru.ai.sin.logic.auth.dto.CheckEmailReq;
 import ru.ai.sin.logic.auth.dto.CheckEmailRes;
@@ -67,6 +68,7 @@ public class AuthServiceImpl implements AuthService {
     private final EmailOtpAttemptLimiter emailOtpAttemptLimiter;
     private final MailProperties mailProperties;
     private final VerificationOtpMailer verificationOtpMailer;
+    private final AccountEmailService accountEmailService;
 
     @Override
     public TokenPair login(LoginRequest request) {
@@ -160,13 +162,10 @@ public class AuthServiceImpl implements AuthService {
         if (current != null && current.equalsIgnoreCase(email)) {
             return;
         }
-        boolean foreign = userRepo.findFrontendUsersByNormalizedEmail(email, RESET_ROLES).stream()
-                .anyMatch(other -> user.getId() == null || !user.getId().equals(other.getId()));
-        if (foreign) {
-            throw new BadRequestException("Пользователь с такой почтой уже зарегистрирован");
-        }
+        accountEmailService.requireFree(email, user.getId());
         user.setRegistrationEmail(email);
         user.setEmailVerified(false);
+        accountEmailService.syncCardFromUser(user, email);
         sendAccountEmailCode(user, email);
     }
 
@@ -287,8 +286,7 @@ public class AuthServiceImpl implements AuthService {
         if (!email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
             throw new BadRequestException("Укажите почту");
         }
-        boolean taken = !userRepo.findFrontendUsersByNormalizedEmail(email, RESET_ROLES).isEmpty();
-        return new CheckEmailRes(taken);
+        return new CheckEmailRes(accountEmailService.taken(email));
     }
 
     @Override

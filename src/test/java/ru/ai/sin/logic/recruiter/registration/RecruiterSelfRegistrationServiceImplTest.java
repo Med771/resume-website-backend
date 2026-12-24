@@ -17,6 +17,8 @@ import ru.ai.sin.config.property.RegistrationProperties;
 import ru.ai.sin.config.property.UserProperties;
 import ru.ai.sin.exception.models.BadRequestException;
 import ru.ai.sin.helper.JwtHelper;
+import ru.ai.sin.logic.account.AccountEmailService;
+import ru.ai.sin.logic.student.StudentRepo;
 import ru.ai.sin.logic.recruiter.RecruiterEnt;
 import ru.ai.sin.logic.recruiter.RecruiterMapper;
 import ru.ai.sin.logic.recruiter.RecruiterRepo;
@@ -41,6 +43,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -63,6 +66,8 @@ class RecruiterSelfRegistrationServiceImplTest {
     private UserRepo userRepo;
     @Mock
     private RecruiterRepo recruiterRepo;
+    @Mock
+    private StudentRepo studentRepo;
     @Mock
     private RecruiterMapper recruiterMapper;
     @Mock
@@ -114,6 +119,7 @@ class RecruiterSelfRegistrationServiceImplTest {
                 verificationOtpMailer,
                 userRepo,
                 recruiterRepo,
+                new AccountEmailService(userRepo, studentRepo, recruiterRepo),
                 recruiterMapper,
                 passwordEncoder,
                 authenticationManager,
@@ -138,9 +144,30 @@ class RecruiterSelfRegistrationServiceImplTest {
         assertThat(user.getName()).isEqualTo("Иванов Иван");
         assertThat(user.getAccountStatus()).isEqualTo(AccountStatus.PENDING_APPROVAL);
         assertThat(user.getEmailOtpHash()).isEqualTo("hash");
-        verify(userRepo).findFrontendUsersByNormalizedEmail(
+        verify(userRepo, times(2)).findFrontendUsersByNormalizedEmail(
                 "boss@test.local", List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER));
         verify(verificationOtpMailer).trySendRecruiterEmailOtp(eq("boss@test.local"), anyString(), eq(15));
+    }
+
+    @Test
+    void register_unverifiedPendingEmail_replacesAccount() {
+        UserEnt existing = new UserEnt(RoleEnum.RECRUITER, "Old", "oldboss", "hash");
+        existing.setId(UUID.fromString("22222222-2222-2222-2222-222222222222"));
+        existing.setEmailVerified(false);
+        existing.setAccountStatus(AccountStatus.PENDING_APPROVAL);
+        RecruiterEnt oldCard = new RecruiterEnt();
+        oldCard.setId(UUID.fromString("33333333-3333-3333-3333-333333333333"));
+        existing.setRecruiter(oldCard);
+        when(userRepo.findFrontendUsersByNormalizedEmail(
+                "boss@test.local", List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER)))
+                .thenReturn(List.of(existing))
+                .thenReturn(List.of());
+
+        service.registerAndIssueTokens(request(null, null, null, "Иван", "Иванов"), httpRequest);
+
+        verify(userRepo).delete(existing);
+        verify(recruiterRepo).deleteById(oldCard.getId());
+        verify(recruiterRepo).save(any(RecruiterEnt.class));
     }
 
     @Test

@@ -117,6 +117,8 @@ class StudentServiceImplPatchMeTest {
     private StudentProfileVersionService profileVersions;
     @Mock
     private CityCatalog cityCatalog;
+    @Mock
+    private ru.ai.sin.logic.account.AccountEmailService accountEmailService;
 
     @InjectMocks
     private StudentServiceImpl studentService;
@@ -200,6 +202,25 @@ class StudentServiceImplPatchMeTest {
                 eq(ID), eq("/student/me"), eq("card"), eq("update"), isNull(), fields.capture());
         assertThat(fields.getValue()).containsExactly("bio", "skillsIds");
         assertThat(fields.getValue()).noneMatch(field -> field.contains("new bio"));
+    }
+
+    @Test
+    void patchMe_email_syncsAccountEmail() {
+        StudentEnt studentEnt = new StudentEnt();
+        studentEnt.setId(ID);
+        UserEnt user = new UserEnt();
+        user.setRole(RoleEnum.STUDENT);
+        user.setStudent(studentEnt);
+        when(securityHelper.getCurrentUsername()).thenReturn("stu");
+        when(userRepo.findByUsernameFetchingLinks("stu")).thenReturn(Optional.of(user));
+        when(studentTools.mapToDTO(studentEnt)).thenReturn(sampleDto());
+
+        studentService.patchMe(new PatchStudentMeReq(
+                null, null, null, null, null, null, null, null,
+                null, null, null, null, "new@test.local", null, null, null,
+                null, null, null, null));
+
+        verify(accountEmailService).syncStudentEmail(ID, "new@test.local");
     }
 
     @Test
