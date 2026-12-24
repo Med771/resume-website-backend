@@ -78,6 +78,10 @@ public class UserEnt {
     @Column(name = "registration_email", length = 255)
     private String registrationEmail;
 
+    /** IANA-имя или смещение вида +3, как прислал клиент. Пусто, пока не передали. */
+    @Column(name = "timezone", length = 64)
+    private String timezone;
+
     /** Профиль рекрутера для повторных заявок без повторного ввода данных */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "recruiter_id")

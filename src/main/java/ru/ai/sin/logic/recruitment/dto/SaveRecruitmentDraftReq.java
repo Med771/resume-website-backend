@@ -7,10 +7,13 @@ import jakarta.validation.constraints.Size;
 import ru.ai.sin.models.enums.CooperationFormat;
 import ru.ai.sin.models.enums.RecruitmentEngagement;
 import ru.ai.sin.models.enums.RecruitmentPaperwork;
+import ru.ai.sin.models.enums.RecruitmentPayPeriod;
+import ru.ai.sin.models.enums.RecruitmentSalaryTax;
 import ru.ai.sin.models.enums.RecruitmentWeeklyLoad;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 @Schema(name = "SaveRecruitmentDraftReq", description = "Черновик заявки и правка. Обязательные поля проверяются при публикации и при правке уже открытой заявки.")
 public record SaveRecruitmentDraftReq(
@@ -32,7 +35,9 @@ public record SaveRecruitmentDraftReq(
         LocalDateTime publishedTo,
         List<@Positive Long> specialityIds,
         List<@Positive Long> cityIds,
+        @Deprecated
         @Size(max = 255)
+        @Schema(deprecated = true, description = "Устарело. Название заявки. Новое имя — title.")
         String companyName,
         List<@Positive Long> skillIds,
         Boolean paid,
@@ -40,6 +45,14 @@ public record SaveRecruitmentDraftReq(
         Integer salary,
         RecruitmentPaperwork paperwork,
         RecruitmentEngagement engagement,
-        RecruitmentWeeklyLoad weeklyLoad
+        RecruitmentWeeklyLoad weeklyLoad,
+        Boolean cityDoesNotMatter,
+        RecruitmentPayPeriod payPeriod,
+        RecruitmentSalaryTax salaryTax,
+        @Schema(description = "Карточка работодателя. Админ может передать при создании черновика от его лица. На правке не читается")
+        UUID recruiterId,
+        @Size(max = 255)
+        @Schema(description = "Название заявки. Если пусто, берётся companyName. Можно не передавать")
+        String title
 ) {
 }

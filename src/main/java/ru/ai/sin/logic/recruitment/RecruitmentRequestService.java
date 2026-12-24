@@ -24,13 +24,18 @@ import ru.ai.sin.logic.student.StudentEnt;
 import ru.ai.sin.logic.student.StudentRepo;
 import ru.ai.sin.logic.student.version.StudentProfileVersionService;
 import ru.ai.sin.logic.user.UserEnt;
+import ru.ai.sin.logic.user.UserRepo;
 import ru.ai.sin.models.PageResponse;
 import ru.ai.sin.models.enums.AccountStatus;
+import ru.ai.sin.models.enums.CooperationFormat;
+import ru.ai.sin.models.enums.RecruitmentEngagement;
+import ru.ai.sin.models.enums.RecruitmentPayPeriod;
 import ru.ai.sin.models.enums.RecruitmentRequestStatus;
 import ru.ai.sin.models.enums.RecruitmentResponseStatus;
 import ru.ai.sin.models.enums.RoleEnum;
 import ru.ai.sin.tools.UserTools;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
@@ -51,6 +56,7 @@ public class RecruitmentRequestService {
     private final SkillRepo skillRepo;
     private final RecruiterRepo recruiterRepo;
     private final StudentRepo studentRepo;
+    private final UserRepo userRepo;
     private final UserTools userTools;
     private final StudentProfileVersionService profileVersions;
 
@@ -59,10 +65,10 @@ public class RecruitmentRequestService {
         UserEnt user = currentUser();
         RecruitmentRequestEnt entity = new RecruitmentRequestEnt();
         entity.setStatus(RecruitmentRequestStatus.OPEN);
-        applyOwner(entity, user, req.companyName(), true);
+        applyOwner(entity, user, requestTitle(req.title(), req.companyName()), req.recruiterId(), true);
         applyFields(entity, fromUpsert(req));
         RecruitmentRequestEnt saved = requestRepo.save(entity);
-        replaceLinks(saved.getId(), req.specialityIds(), req.cityIds(), req.skillIds(), true);
+        replaceLinks(saved.getId(), req.specialityIds(), req.cityIds(), req.skillIds(), true, saved.isCityDoesNotMatter());
         return toDto(saved);
     }
 
@@ -72,10 +78,10 @@ public class RecruitmentRequestService {
         SaveRecruitmentDraftReq body = req == null ? emptyDraft() : req;
         RecruitmentRequestEnt entity = new RecruitmentRequestEnt();
         entity.setStatus(RecruitmentRequestStatus.DRAFT);
-        applyOwner(entity, user, body.companyName(), false);
+        applyOwner(entity, user, requestTitle(body.title(), body.companyName()), body.recruiterId(), false);
         applyFields(entity, body);
         RecruitmentRequestEnt saved = requestRepo.save(entity);
-        replaceLinks(saved.getId(), body.specialityIds(), body.cityIds(), body.skillIds(), false);
+        replaceLinks(saved.getId(), body.specialityIds(), body.cityIds(), body.skillIds(), false, saved.isCityDoesNotMatter());
         return toDto(saved);
     }
 
@@ -85,6 +91,7 @@ public class RecruitmentRequestService {
         SaveRecruitmentDraftReq body = req == null ? emptyDraft() : req;
         RecruitmentRequestEnt entity = load(id);
         requireOwnerOrAdmin(user, entity);
+        rejectIfDeleted(entity);
         if (entity.getStatus() == RecruitmentRequestStatus.ARCHIVED) {
             throw new BadRequestException("Архивную заявку нельзя менять");
         }
@@ -92,11 +99,14 @@ public class RecruitmentRequestService {
         if (strict) {
             requireComplete(body);
         }
-        if (user.getRole() == RoleEnum.ADMIN) {
-            entity.setCompanyName(strict ? requireCompanyName(body.companyName()) : blankToNull(body.companyName()));
+        String title = requestTitle(body.title(), body.companyName());
+        if (entity.getRecruiterId() == null) {
+            entity.setCompanyName(strict ? requireCompanyName(title) : blankToNull(title));
+        } else {
+            entity.setCompanyName(blankToNull(title));
         }
         applyFields(entity, body);
-        replaceLinks(entity.getId(), body.specialityIds(), body.cityIds(), body.skillIds(), strict);
+        replaceLinks(entity.getId(), body.specialityIds(), body.cityIds(), body.skillIds(), strict, entity.isCityDoesNotMatter());
         return toDto(requestRepo.save(entity));
     }
 
@@ -105,6 +115,7 @@ public class RecruitmentRequestService {
         UserEnt user = currentUser();
         RecruitmentRequestEnt entity = load(id);
         requireOwnerOrAdmin(user, entity);
+        rejectIfDeleted(entity);
         if (entity.getStatus() != RecruitmentRequestStatus.DRAFT) {
             throw new BadRequestException("Опубликовать можно только черновик");
         }
@@ -112,7 +123,7 @@ public class RecruitmentRequestService {
         if (entity.getPublishedFrom() == null) {
             entity.setPublishedFrom(LocalDateTime.now());
         }
-        assertPublicationWindow(entity.getPublishedFrom(), entity.getPublishedTo());
+        assertPublicationWindow(entity.getPublishedFrom(), entity.getPublishedTo(), null);
         entity.setStatus(RecruitmentRequestStatus.OPEN);
         return toDto(requestRepo.save(entity));
     }
@@ -132,15 +143,25 @@ public class RecruitmentRequestService {
         var spec = switch (user.getRole()) {
             case ADMIN -> RecruitmentRequestSpecifications.forAdmin(status);
             case RECRUITER -> RecruitmentRequestSpecifications.forRecruiter(requireRecruiterId(user), status);
-            case STUDENT -> {
-                requirePublishedStudent(user);
-                yield RecruitmentRequestSpecifications.openInWindow(LocalDateTime.now());
-            }
+            case STUDENT -> studentList(user, status);
         };
-        PageRequest page = PageRequest.of(
-                pageable.getPageNumber(),
-                pageable.getPageSize(),
-                Sort.by(Sort.Direction.DESC, "timestamps.createdAt"));
+        spec = spec.and(RecruitmentRequestSpecifications.matchesFilter(req));
+        PageRequest page;
+        if (user.getRole() == RoleEnum.STUDENT) {
+            Long specialityId = user.getStudent() != null && user.getStudent().getSpeciality() != null
+                    ? user.getStudent().getSpeciality().getId()
+                    : null;
+            Long cityId = user.getStudent() != null && user.getStudent().getCityCatalog() != null
+                    ? user.getStudent().getCityCatalog().getId()
+                    : null;
+            spec = spec.and(RecruitmentRequestSpecifications.studentMatchFirst(specialityId, cityId));
+            page = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+        } else {
+            page = PageRequest.of(
+                    pageable.getPageNumber(),
+                    pageable.getPageSize(),
+                    Sort.by(Sort.Direction.DESC, "timestamps.createdAt"));
+        }
         Page<RecruitmentRequestEnt> result = requestRepo.findAll(spec, page);
         return new PageResponse<>(
                 result.getContent().stream().map(this::toDto).toList(),
@@ -155,6 +176,7 @@ public class RecruitmentRequestService {
         UserEnt user = currentUser();
         RecruitmentRequestEnt entity = load(id);
         requireOwnerOrAdmin(user, entity);
+        rejectIfDeleted(entity);
         if (entity.getStatus() != RecruitmentRequestStatus.OPEN) {
             throw new BadRequestException("Закрыть можно только открытую заявку");
         }
@@ -167,10 +189,23 @@ public class RecruitmentRequestService {
         UserEnt user = currentUser();
         RecruitmentRequestEnt entity = load(id);
         requireOwnerOrAdmin(user, entity);
+        rejectIfDeleted(entity);
         if (entity.getStatus() == RecruitmentRequestStatus.ARCHIVED) {
             throw new BadRequestException("Заявка уже в архиве");
         }
         entity.setStatus(RecruitmentRequestStatus.ARCHIVED);
+        requestRepo.save(entity);
+    }
+
+    @Transactional
+    public void delete(UUID id) {
+        UserEnt user = currentUser();
+        RecruitmentRequestEnt entity = load(id);
+        requireOwnerOrAdmin(user, entity);
+        if (entity.getStatus() == RecruitmentRequestStatus.DELETED) {
+            throw new BadRequestException("Заявка уже удалена");
+        }
+        entity.setStatus(RecruitmentRequestStatus.DELETED);
         requestRepo.save(entity);
     }
 
@@ -198,8 +233,10 @@ public class RecruitmentRequestService {
         UserEnt user = currentUser();
         RecruitmentRequestEnt entity = load(requestId);
         if (user.getRole() == RoleEnum.STUDENT) {
-            requirePublishedStudent(user);
             assertCanRead(user, entity);
+            if (user.getStudent() == null || user.getStudent().getId() == null) {
+                return List.of();
+            }
             return responseRepo.findByRecruitmentRequestIdAndStudentId(requestId, user.getStudent().getId())
                     .map(row -> List.of(toResponseDto(row)))
                     .orElseGet(List::of);
@@ -230,17 +267,39 @@ public class RecruitmentRequestService {
         return toResponseDto(responseRepo.save(response));
     }
 
-    private void applyOwner(RecruitmentRequestEnt entity, UserEnt user, String companyName, boolean requireCompany) {
+    private void applyOwner(
+            RecruitmentRequestEnt entity,
+            UserEnt user,
+            String companyName,
+            UUID recruiterId,
+            boolean requireCompany
+    ) {
         if (user.getRole() == RoleEnum.ADMIN) {
-            entity.setRecruiterId(null);
-            entity.setCompanyName(requireCompany ? requireCompanyName(companyName) : blankToNull(companyName));
+            if (recruiterId == null) {
+                entity.setRecruiterId(null);
+                entity.setCompanyName(requireCompany ? requireCompanyName(companyName) : blankToNull(companyName));
+                return;
+            }
+            requireApprovedRecruiterCard(recruiterId);
+            entity.setRecruiterId(recruiterId);
+            entity.setCompanyName(blankToNull(companyName));
             return;
         }
         if (user.getRole() != RoleEnum.RECRUITER || user.getAccountStatus() != AccountStatus.APPROVED) {
             throw new ForbiddenException("Заявку может создать только одобренный работодатель");
         }
         entity.setRecruiterId(requireRecruiterId(user));
-        entity.setCompanyName(null);
+        entity.setCompanyName(blankToNull(companyName));
+    }
+
+    private void requireApprovedRecruiterCard(UUID recruiterId) {
+        if (!recruiterRepo.existsById(recruiterId)) {
+            throw new NotFoundException("Работодатель не найден");
+        }
+        UserEnt owner = userRepo.findByRecruiter_Id(recruiterId).orElse(null);
+        if (owner == null || owner.getAccountStatus() != AccountStatus.APPROVED) {
+            throw new BadRequestException("Работодатель ещё не одобрен");
+        }
     }
 
     private static SaveRecruitmentDraftReq fromUpsert(UpsertRecruitmentRequestReq req) {
@@ -263,16 +322,21 @@ public class RecruitmentRequestService {
                 req.salary(),
                 req.paperwork(),
                 req.engagement(),
-                req.weeklyLoad());
+                req.weeklyLoad(),
+                req.cityDoesNotMatter(),
+                req.payPeriod(),
+                req.salaryTax(),
+                req.recruiterId(),
+                req.title());
     }
 
     private static SaveRecruitmentDraftReq emptyDraft() {
         return new SaveRecruitmentDraftReq(
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private void applyFields(RecruitmentRequestEnt entity, SaveRecruitmentDraftReq req) {
-        assertPublicationWindow(req.publishedFrom(), req.publishedTo());
+        assertPublicationWindow(req.publishedFrom(), req.publishedTo(), entity.getPublishedFrom());
         if (req.studentCount() != null && req.studentCount() < 1) {
             throw new BadRequestException("Число студентов должно быть не меньше 1");
         }
@@ -295,6 +359,19 @@ public class RecruitmentRequestService {
         entity.setPaperwork(req.paperwork());
         entity.setEngagement(req.engagement());
         entity.setWeeklyLoad(req.weeklyLoad());
+        entity.setCityDoesNotMatter(Boolean.TRUE.equals(req.cityDoesNotMatter()));
+        if (!paid) {
+            entity.setPayPeriod(null);
+            entity.setSalaryTax(null);
+        } else {
+            if (req.payPeriod() == RecruitmentPayPeriod.PROJECT
+                    && req.engagement() != RecruitmentEngagement.PROJECT_WORK
+                    && req.cooperationFormat() != CooperationFormat.SEMESTER_PROJECT) {
+                throw new BadRequestException("Оплата за проект доступна только для проектной заявки");
+            }
+            entity.setPayPeriod(req.payPeriod());
+            entity.setSalaryTax(req.salaryTax());
+        }
     }
 
     private void requireComplete(SaveRecruitmentDraftReq req) {
@@ -306,9 +383,12 @@ public class RecruitmentRequestService {
         if (req.studentCount() == null || req.studentCount() < 1) {
             throw new BadRequestException("Укажите число студентов");
         }
-        if (req.specialityIds() == null || req.specialityIds().isEmpty()
-                || req.cityIds() == null || req.cityIds().isEmpty()) {
-            throw new BadRequestException("Укажите специальности и города");
+        if (req.specialityIds() == null || req.specialityIds().isEmpty()) {
+            throw new BadRequestException("Укажите специальности");
+        }
+        if (!Boolean.TRUE.equals(req.cityDoesNotMatter())
+                && (req.cityIds() == null || req.cityIds().isEmpty())) {
+            throw new BadRequestException("Укажите города");
         }
     }
 
@@ -324,15 +404,33 @@ public class RecruitmentRequestService {
         if (entity.getRecruiterId() == null && blankToNull(entity.getCompanyName()) == null) {
             throw new BadRequestException("Укажите название компании");
         }
-        if (specialityLinkRepo.findByRecruitmentRequestId(entity.getId()).isEmpty()
-                || cityLinkRepo.findByRecruitmentRequestId(entity.getId()).isEmpty()) {
-            throw new BadRequestException("Укажите специальности и города");
+        if (specialityLinkRepo.findByRecruitmentRequestId(entity.getId()).isEmpty()) {
+            throw new BadRequestException("Укажите специальности");
+        }
+        if (!entity.isCityDoesNotMatter()
+                && cityLinkRepo.findByRecruitmentRequestId(entity.getId()).isEmpty()) {
+            throw new BadRequestException("Укажите города");
         }
     }
 
-    private static void assertPublicationWindow(LocalDateTime publishedFrom, LocalDateTime publishedTo) {
+    private static void assertPublicationWindow(
+            LocalDateTime publishedFrom,
+            LocalDateTime publishedTo,
+            LocalDateTime unchangedFrom
+    ) {
         if (publishedFrom != null && publishedTo != null && !publishedTo.isAfter(publishedFrom)) {
             throw new BadRequestException("Конец публикации должен быть позже начала");
+        }
+        if (publishedFrom == null || publishedFrom.equals(unchangedFrom)) {
+            return;
+        }
+        LocalDate day = publishedFrom.toLocalDate();
+        LocalDate today = LocalDate.now();
+        if (day.isBefore(today)) {
+            throw new BadRequestException("Дата начала публикации не может быть раньше текущего дня");
+        }
+        if (day.isAfter(today.plusYears(1))) {
+            throw new BadRequestException("Дата начала публикации не может быть позже чем через год");
         }
     }
 
@@ -341,13 +439,17 @@ public class RecruitmentRequestService {
             List<Long> specialityIds,
             List<Long> cityIds,
             List<Long> skillIds,
-            boolean requirePlaces
+            boolean requirePlaces,
+            boolean cityDoesNotMatter
     ) {
         List<Long> specialities = uniqueIds(specialityIds, "специальностей");
         List<Long> cities = uniqueIds(cityIds, "городов");
         List<Long> skills = uniqueIds(skillIds, "навыков");
-        if (requirePlaces && (specialities.isEmpty() || cities.isEmpty())) {
-            throw new BadRequestException("Укажите специальности и города");
+        if (requirePlaces && specialities.isEmpty()) {
+            throw new BadRequestException("Укажите специальности");
+        }
+        if (requirePlaces && !cityDoesNotMatter && cities.isEmpty()) {
+            throw new BadRequestException("Укажите города");
         }
         if (!specialities.isEmpty() && specialityRepo.findAllById(specialities).size() != specialities.size()) {
             throw new NotFoundException("Некоторые специальности не найдены");
@@ -402,6 +504,9 @@ public class RecruitmentRequestService {
         if (user.getRole() == RoleEnum.ADMIN) {
             return;
         }
+        if (entity.getStatus() == RecruitmentRequestStatus.DELETED) {
+            throw new NotFoundException("Заявка не найдена");
+        }
         if (user.getRole() == RoleEnum.RECRUITER) {
             if (!requireRecruiterId(user).equals(entity.getRecruiterId())) {
                 throw new NotFoundException("Заявка не найдена");
@@ -409,16 +514,18 @@ public class RecruitmentRequestService {
             return;
         }
         if (user.getRole() == RoleEnum.STUDENT) {
-            requirePublishedStudent(user);
-            if (!visibleToStudent(entity, LocalDateTime.now())) {
-                throw new NotFoundException("Заявка не найдена");
+            if (visibleToStudent(entity, LocalDateTime.now()) || closedAndResponded(user, entity)) {
+                return;
             }
-            return;
+            throw new NotFoundException("Заявка не найдена");
         }
         throw new ForbiddenException("Нет доступа к заявке");
     }
 
     private void requireOwnerOrAdmin(UserEnt user, RecruitmentRequestEnt entity) {
+        if (entity.getStatus() == RecruitmentRequestStatus.DELETED && user.getRole() != RoleEnum.ADMIN) {
+            throw new NotFoundException("Заявка не найдена");
+        }
         if (user.getRole() == RoleEnum.ADMIN) {
             return;
         }
@@ -428,11 +535,44 @@ public class RecruitmentRequestService {
         throw new NotFoundException("Заявка не найдена");
     }
 
+    private static void rejectIfDeleted(RecruitmentRequestEnt entity) {
+        if (entity.getStatus() == RecruitmentRequestStatus.DELETED) {
+            throw new BadRequestException("Удалённую заявку нельзя менять");
+        }
+    }
+
     private void requirePublishedStudent(UserEnt user) {
         if (user.getRole() != RoleEnum.STUDENT || user.getStudent() == null
                 || !profileVersions.hasPublishedVersion(user.getStudent().getId())) {
-            throw new ForbiddenException("Заявки доступны после одобрения анкеты");
+            throw new ForbiddenException("Отклик доступен после одобрения анкеты");
         }
+    }
+
+    private org.springframework.data.jpa.domain.Specification<RecruitmentRequestEnt> studentList(
+            UserEnt user,
+            RecruitmentRequestStatus status
+    ) {
+        if (status == null || status == RecruitmentRequestStatus.OPEN) {
+            return RecruitmentRequestSpecifications.openInWindow(LocalDateTime.now());
+        }
+        if (status == RecruitmentRequestStatus.CLOSED) {
+            UUID studentId = user.getStudent() == null ? null : user.getStudent().getId();
+            if (studentId == null) {
+                return RecruitmentRequestSpecifications.matchNone();
+            }
+            return RecruitmentRequestSpecifications.closedRespondedBy(studentId);
+        }
+        return RecruitmentRequestSpecifications.matchNone();
+    }
+
+    private boolean closedAndResponded(UserEnt user, RecruitmentRequestEnt entity) {
+        if (entity.getStatus() != RecruitmentRequestStatus.CLOSED
+                || user.getStudent() == null
+                || user.getStudent().getId() == null) {
+            return false;
+        }
+        return responseRepo.existsByRecruitmentRequestIdAndStudentId(
+                entity.getId(), user.getStudent().getId());
     }
 
     private static boolean visibleToStudent(RecruitmentRequestEnt entity, LocalDateTime now) {
@@ -450,6 +590,11 @@ public class RecruitmentRequestService {
             throw new ForbiddenException("К аккаунту не привязана карточка работодателя");
         }
         return user.getRecruiter().getId();
+    }
+
+    private static String requestTitle(String title, String companyName) {
+        String resolved = blankToNull(title);
+        return resolved != null ? resolved : companyName;
     }
 
     private static String requireCompanyName(String companyName) {
@@ -476,11 +621,14 @@ public class RecruitmentRequestService {
     }
 
     private RecruitmentRequestDTO toDto(RecruitmentRequestEnt entity) {
-        String companyName = entity.getCompanyName();
-        if (entity.getRecruiterId() != null) {
-            companyName = recruiterRepo.findById(entity.getRecruiterId())
-                    .map(RecruiterEnt::getCompanyName)
-                    .orElse(companyName);
+        String recruiterCompanyName = entity.getRecruiterId() == null
+                ? null
+                : recruiterRepo.findById(entity.getRecruiterId())
+                        .map(RecruiterEnt::getCompanyName)
+                        .orElse(null);
+        String companyName = blankToNull(entity.getCompanyName());
+        if (companyName == null) {
+            companyName = recruiterCompanyName;
         }
         List<Long> specialityIds = specialityLinkRepo.findByRecruitmentRequestId(entity.getId()).stream()
                 .map(RecruitmentRequestSpecialityEnt::getSpecialityId)
@@ -516,7 +664,12 @@ public class RecruitmentRequestService {
                 entity.getSalary(),
                 entity.getPaperwork(),
                 entity.getEngagement(),
-                entity.getWeeklyLoad());
+                entity.getWeeklyLoad(),
+                entity.isCityDoesNotMatter(),
+                entity.getPayPeriod(),
+                entity.getSalaryTax(),
+                companyName,
+                recruiterCompanyName);
     }
 
     private RecruitmentResponseDTO toResponseDto(RecruitmentResponseEnt response) {
@@ -533,6 +686,9 @@ public class RecruitmentRequestService {
                 speciality = student.getSpeciality().getName();
             }
         }
+        LocalDateTime createdAt = response.getTimestamps() == null
+                ? null
+                : response.getTimestamps().getCreatedAt();
         return new RecruitmentResponseDTO(
                 response.getId(),
                 response.getRecruitmentRequestId(),
@@ -540,6 +696,7 @@ public class RecruitmentRequestService {
                 firstName,
                 lastName,
                 speciality,
-                response.getStatus());
+                response.getStatus(),
+                createdAt);
     }
 }

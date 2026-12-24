@@ -105,7 +105,6 @@ class StudentRegistrationServiceImplTest {
         lenient().when(mailProperties.isAllowDevConfirm()).thenReturn(true);
         lenient().when(verificationOtpMailer.trySendStudentEmailOtp(anyString(), anyString(), anyInt())).thenReturn(true);
         lenient().when(passwordEncoder.encode(anyString())).thenReturn("hash");
-        lenient().when(studentRepo.existsByNormalizedEmail(anyString())).thenReturn(false);
         lenient().when(userRepo.existsByUsername(anyString())).thenReturn(false);
         CityEnt moscow = new CityEnt();
         moscow.setId(3L);
@@ -165,14 +164,45 @@ class StudentRegistrationServiceImplTest {
     }
 
     @Test
-    void register_duplicateEmail_throwsBadRequest() {
-        when(studentRepo.existsByNormalizedEmail("ivan@test.local")).thenReturn(true);
+    void register_duplicateEmail_throwsEmailTaken() {
+        emailIsTaken("ivan@test.local");
 
-        assertThatThrownBy(() -> service.registerAndIssueTokens(baseReq(), httpRequest))
-                .isInstanceOf(BadRequestException.class)
-                .hasMessageContaining("почтой");
+        assertEmailTaken(() -> service.registerAndIssueTokens(baseReq(), httpRequest));
         verify(studentRepo, never()).save(any());
         verify(userRepo, never()).save(any());
+    }
+
+    @Test
+    void register_recruiterEmail_throwsEmailTaken() {
+        UserEnt recruiter = new UserEnt();
+        recruiter.setRole(RoleEnum.RECRUITER);
+        when(userRepo.findFrontendUsersByNormalizedEmail(
+                "ivan@test.local", List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER)))
+                .thenReturn(List.of(recruiter));
+
+        assertEmailTaken(() -> service.registerAndIssueTokens(baseReq(), httpRequest));
+        verify(studentRepo, never()).save(any());
+        verify(userRepo, never()).save(any());
+    }
+
+    @Test
+    void register_emailDifferentCase_throwsEmailTaken() {
+        emailIsTaken("ivan@test.local");
+        StudentAccountRegistrationReq req = new StudentAccountRegistrationReq(
+                "newuser_x",
+                "SecurePass123",
+                "SecurePass123",
+                "Иван",
+                "Иванов",
+                "Петрович",
+                "Ivan@Test.Local",
+                "Москва",
+                "+79990001122",
+                LocalDate.of(2000, 5, 5),
+                null);
+
+        assertEmailTaken(() -> service.registerAndIssueTokens(req, httpRequest));
+        verify(studentRepo, never()).save(any());
     }
 
     @Test
@@ -208,6 +238,8 @@ class StudentRegistrationServiceImplTest {
         assertThat(savedUser.getStudent()).isSameAs(draft);
 
         ArgumentCaptor<String> otpCode = ArgumentCaptor.forClass(String.class);
+        verify(userRepo).findFrontendUsersByNormalizedEmail(
+                "ivan@test.local", List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER));
         verify(verificationOtpMailer).trySendStudentEmailOtp(eq("ivan@test.local"), otpCode.capture(), eq(15));
         assertThat(otpCode.getValue()).matches("\\d{4}");
         verify(verificationOtpMailer, never()).trySendRegistrationSuccess(anyString(), anyString());
@@ -417,6 +449,19 @@ class StudentRegistrationServiceImplTest {
         user.setEmailOtpExpiresAt(LocalDateTime.now().plusMinutes(10));
         user.setRegistrationEmail("ivan@test.local");
         return user;
+    }
+
+    private void emailIsTaken(String normalizedEmail) {
+        when(userRepo.findFrontendUsersByNormalizedEmail(
+                normalizedEmail, List.of(RoleEnum.STUDENT, RoleEnum.RECRUITER)))
+                .thenReturn(List.of(new UserEnt()));
+    }
+
+    private static void assertEmailTaken(org.junit.jupiter.api.function.Executable call) {
+        assertThatThrownBy(call::execute)
+                .isInstanceOf(BadRequestException.class)
+                .hasMessage("Эта почта уже занята. Войдите в аккаунт или сбросьте пароль.")
+                .hasFieldOrPropertyWithValue("code", "EMAIL_TAKEN");
     }
 
     private static StudentAccountRegistrationReq baseReq() {

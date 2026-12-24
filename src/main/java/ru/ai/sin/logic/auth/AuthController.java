@@ -18,6 +18,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import ru.ai.sin.helper.CookieHelper;
 import ru.ai.sin.logic.auth.dto.AuthMeDTO;
+import ru.ai.sin.logic.auth.dto.CheckEmailReq;
+import ru.ai.sin.logic.auth.dto.CheckEmailRes;
 import ru.ai.sin.logic.auth.dto.ChangePasswordReq;
 import ru.ai.sin.logic.auth.dto.ConfirmEmailReq;
 import ru.ai.sin.logic.auth.dto.ForgotPasswordReq;
@@ -86,6 +88,12 @@ public class AuthController {
         studentRegistrationService.resendEmailConfirmation();
     }
 
+    @Operation(summary = "Проверить, занята ли почта", description = "Открытый путь. Ищет студента и работодателя. Аккаунт не создаёт и письмо не шлёт.")
+    @PostMapping("/check-email")
+    public CheckEmailRes checkEmail(@Valid @RequestBody CheckEmailReq req) {
+        return authService.checkEmail(req);
+    }
+
     @Operation(
             summary = "Запросить код для смены пароля",
             description = "На почту уходит код из 4 цифр, если найден один аккаунт студента или работодателя. Ответ всегда 204.")
@@ -130,8 +138,8 @@ public class AuthController {
         return authService.getCurrentSession();
     }
 
-    @Operation(summary = "Почта и телефон учётной записи", description = "Студент и работодатель. Пустое поле не меняет значение. Карточка анкеты и заявки не пишутся. Новая почта сбрасывает подтверждение и отправляет код.")
-    @PreAuthorize("hasAnyRole('STUDENT', 'RECRUITER')")
+    @Operation(summary = "Почта, телефон и таймзона учётной записи", description = "Таймзону пишет любой вошедший пользователь. Почту и телефон меняют студент и работодатель. Пустое поле не меняет значение. Карточка анкеты и заявки не пишутся. Новая почта сбрасывает подтверждение и отправляет код.")
+    @PreAuthorize("isAuthenticated()")
     @PatchMapping("/me")
     public AuthMeDTO patchMe(@Valid @RequestBody(required = false) PatchAuthAccountReq req) {
         return authService.patchCurrentAccount(req);

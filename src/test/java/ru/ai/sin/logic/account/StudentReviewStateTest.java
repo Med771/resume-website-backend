@@ -7,6 +7,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.ai.sin.helper.SecurityHelper;
 import ru.ai.sin.logic.student.StudentEnt;
+import ru.ai.sin.logic.student.version.StudentProfileVersionService;
 import ru.ai.sin.logic.user.UserEnt;
 import ru.ai.sin.logic.user.UserRepo;
 import ru.ai.sin.models.enums.AccountStatus;
@@ -29,23 +30,41 @@ class StudentReviewStateTest {
     private UserRepo userRepo;
     @Mock
     private SecurityHelper securityHelper;
+    @Mock
+    private StudentProfileVersionService profileVersions;
 
     @InjectMocks
     private StudentReviewState reviewState;
 
     @Test
-    void selfEdit_approved_returnsToReviewAndHidesCard() {
+    void selfEdit_approvedWithPublishedVersion_staysInCatalog() {
         StudentEnt student = student();
         student.setCatalogVisible(true);
         UserEnt user = user(AccountStatus.APPROVED);
         when(securityHelper.getCurrentRoleOptional()).thenReturn(Optional.of("STUDENT"));
         when(userRepo.findByStudent_Id(STUDENT_ID)).thenReturn(Optional.of(user));
+        when(profileVersions.hasPublishedVersion(STUDENT_ID)).thenReturn(true);
+
+        reviewState.onStudentSelfEdit(student);
+
+        assertThat(user.getAccountStatus()).isEqualTo(AccountStatus.IN_REVISION);
+        assertThat(student.isCatalogVisible()).isTrue();
+        verify(userRepo).save(user);
+    }
+
+    @Test
+    void selfEdit_approvedHiddenByAdmin_staysHidden() {
+        StudentEnt student = student();
+        student.setCatalogVisible(false);
+        UserEnt user = user(AccountStatus.APPROVED);
+        when(securityHelper.getCurrentRoleOptional()).thenReturn(Optional.of("STUDENT"));
+        when(userRepo.findByStudent_Id(STUDENT_ID)).thenReturn(Optional.of(user));
+        when(profileVersions.hasPublishedVersion(STUDENT_ID)).thenReturn(true);
 
         reviewState.onStudentSelfEdit(student);
 
         assertThat(user.getAccountStatus()).isEqualTo(AccountStatus.IN_REVISION);
         assertThat(student.isCatalogVisible()).isFalse();
-        verify(userRepo).save(user);
     }
 
     @Test

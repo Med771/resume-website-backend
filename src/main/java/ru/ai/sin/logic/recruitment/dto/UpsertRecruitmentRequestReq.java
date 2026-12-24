@@ -10,10 +10,13 @@ import jakarta.validation.constraints.Size;
 import ru.ai.sin.models.enums.CooperationFormat;
 import ru.ai.sin.models.enums.RecruitmentEngagement;
 import ru.ai.sin.models.enums.RecruitmentPaperwork;
+import ru.ai.sin.models.enums.RecruitmentPayPeriod;
+import ru.ai.sin.models.enums.RecruitmentSalaryTax;
 import ru.ai.sin.models.enums.RecruitmentWeeklyLoad;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 @Schema(name = "UpsertRecruitmentRequestReq", description = "Создание и правка заявки работодателя на студентов.")
 public record UpsertRecruitmentRequestReq(
@@ -50,11 +53,11 @@ public record UpsertRecruitmentRequestReq(
         @NotEmpty
         @Schema(description = "Специальности из справочника")
         List<@NotNull @Positive Long> specialityIds,
-        @NotEmpty
-        @Schema(description = "Города из справочника")
+        @Schema(description = "Города из справочника. Можно не передавать, если cityDoesNotMatter")
         List<@NotNull @Positive Long> cityIds,
+        @Deprecated
         @Size(max = 255)
-        @Schema(description = "Название компании. Обязательно, когда заявку создаёт админ")
+        @Schema(deprecated = true, description = "Устарело. Название заявки. Новое имя — title. Обязательно, когда админ создаёт свою открытую заявку без recruiterId и не передал title.")
         String companyName,
         @Schema(description = "Навыки из справочника студента. Можно не передавать")
         List<@NotNull @Positive Long> skillIds,
@@ -68,6 +71,17 @@ public record UpsertRecruitmentRequestReq(
         @Schema(description = "Формат занятости: FULL_TIME, PART_TIME, PROJECT_WORK, OTHER. Пусто значит любой")
         RecruitmentEngagement engagement,
         @Schema(description = "Нагрузка в неделю: UP_TO_10, H10_TO_19, H20_TO_39, H40_PLUS")
-        RecruitmentWeeklyLoad weeklyLoad
+        RecruitmentWeeklyLoad weeklyLoad,
+        @Schema(description = "Город не важен. Пусто значит false")
+        Boolean cityDoesNotMatter,
+        @Schema(description = "Период оплаты: HOUR, DAY, MONTH, PROJECT. Можно не передавать")
+        RecruitmentPayPeriod payPeriod,
+        @Schema(description = "GROSS или NET. Можно не передавать")
+        RecruitmentSalaryTax salaryTax,
+        @Schema(description = "Карточка работодателя. Админ может передать, чтобы создать заявку от его лица. Можно не передавать")
+        UUID recruiterId,
+        @Size(max = 255)
+        @Schema(description = "Название заявки. Если пусто, берётся companyName. Можно не передавать")
+        String title
 ) {
 }

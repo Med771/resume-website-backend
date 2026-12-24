@@ -35,14 +35,14 @@ public class RecruitmentRequestController {
 
     private final RecruitmentRequestService recruitmentRequestService;
 
-    @Operation(summary = "Создать заявку", description = "Работодатель только со статусом APPROVED. Админ создаёт свою заявку и передаёт companyName.")
+    @Operation(summary = "Создать заявку", description = "Работодатель только со статусом APPROVED. Название заявки — title, устаревший дубль — companyName. Компания работодателя в ответе — recruiterCompanyName. Админ без recruiterId создаёт свою заявку и передаёт title или companyName. С recruiterId админ создаёт заявку от лица одобренного работодателя.")
     @PostMapping
     @PreAuthorize("hasAnyRole('RECRUITER', 'ADMIN')")
     public ResponseEntity<RecruitmentRequestDTO> create(@Valid @RequestBody UpsertRecruitmentRequestReq req) {
         return ResponseEntity.status(HttpStatus.CREATED).body(recruitmentRequestService.create(req));
     }
 
-    @Operation(summary = "Сохранить черновик", description = "Поля можно не заполнять. Черновик виден владельцу и админу, студент его не видит.")
+    @Operation(summary = "Сохранить черновик", description = "Поля можно не заполнять. Название заявки — title, устаревший дубль — companyName. Черновик виден владельцу и админу, студент его не видит. Админ может передать recruiterId и сохранить черновик от лица одобренного работодателя.")
     @PostMapping("/drafts")
     @PreAuthorize("hasAnyRole('RECRUITER', 'ADMIN')")
     public ResponseEntity<RecruitmentRequestDTO> saveDraft(
@@ -50,7 +50,7 @@ public class RecruitmentRequestController {
         return ResponseEntity.status(HttpStatus.CREATED).body(recruitmentRequestService.saveDraft(req));
     }
 
-    @Operation(summary = "Список заявок", description = "Админ видит все. Работодатель — только свои. Студент с одобренной анкетой — открытые внутри окна публикации.")
+    @Operation(summary = "Список заявок", description = "Админ видит все. Работодатель — только свои. Студент — открытые внутри окна публикации, одобрение анкеты не требуется.")
     @PostMapping("/filter")
     @PreAuthorize("hasAnyRole('STUDENT', 'RECRUITER', 'ADMIN')")
     public ResponseEntity<PageResponse<RecruitmentRequestDTO>> filter(
@@ -98,7 +98,15 @@ public class RecruitmentRequestController {
         recruitmentRequestService.archive(id);
     }
 
-    @Operation(summary = "Откликнуться", description = "Один раз. Нужна хотя бы одна одобренная версия анкеты.")
+    @Operation(summary = "Удалить заявку", description = "Статус DELETED. Заявка скрыта от всех, кроме админа. Это не архив.")
+    @PostMapping("/{id}/delete")
+    @PreAuthorize("hasAnyRole('RECRUITER', 'ADMIN')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable UUID id) {
+        recruitmentRequestService.delete(id);
+    }
+
+    @Operation(summary = "Откликнуться", description = "Один раз. Отклик доступен после одобрения анкеты.")
     @PostMapping("/{id}/responses")
     @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<RecruitmentResponseDTO> respond(@PathVariable UUID id) {

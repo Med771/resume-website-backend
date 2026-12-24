@@ -10,6 +10,9 @@ public record PatchAuthAccountReq(
         String email,
         @Size(max = 32)
         @Schema(description = "Телефон учётки: необязательный + и до 32 цифр. Пусто — не менять")
-        String phoneNumber
+        String phoneNumber,
+        @Size(max = 64)
+        @Schema(description = "IANA-имя или смещение вида +3. Пусто — не менять")
+        String timezone
 ) {
 }

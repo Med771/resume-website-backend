@@ -9,7 +9,8 @@ public enum RecruitmentRequestStatus {
     DRAFT("DRAFT"),
     OPEN("OPEN"),
     CLOSED("CLOSED"),
-    ARCHIVED("ARCHIVED");
+    ARCHIVED("ARCHIVED"),
+    DELETED("DELETED");
 
     private final String code;
 

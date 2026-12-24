@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.ai.sin.helper.SecurityHelper;
 import ru.ai.sin.logic.student.StudentEnt;
+import ru.ai.sin.logic.student.version.StudentProfileVersionService;
 import ru.ai.sin.logic.user.UserEnt;
 import ru.ai.sin.logic.user.UserRepo;
 import ru.ai.sin.models.enums.AccountStatus;
@@ -16,10 +17,12 @@ public class StudentReviewState {
 
     private final UserRepo userRepo;
     private final SecurityHelper securityHelper;
+    private final StudentProfileVersionService profileVersions;
 
     /**
-     * Своя правка переводит регистрацию, одобрение, отказ или проверку в доработку и скрывает карточку.
-     * Уже начатая доработка не меняется. Правка администратора статус не трогает.
+     * Своя правка переводит регистрацию, одобрение, отказ или проверку в доработку.
+     * Карточка скрывается, только если одобренной версии ещё нет. Уже начатая доработка не меняется.
+     * Правка администратора статус не трогает.
      */
     @Transactional
     public void onStudentSelfEdit(StudentEnt student) {
@@ -39,7 +42,9 @@ public class StudentReviewState {
         }
         user.setAccountStatus(AccountStatus.IN_REVISION);
         userRepo.save(user);
-        student.setCatalogVisible(false);
+        if (!profileVersions.hasPublishedVersion(student.getId())) {
+            student.setCatalogVisible(false);
+        }
         student.setRejectionReason(null);
         student.setRejectionComment(null);
     }

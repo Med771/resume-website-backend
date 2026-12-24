@@ -17,6 +17,8 @@ import org.springframework.data.jpa.domain.Specification;
 import ru.ai.sin.logic.student.dto.FilterStudentReq;
 import ru.ai.sin.logic.student.dto.StudentSortDirection;
 import ru.ai.sin.logic.student.dto.StudentSortField;
+import ru.ai.sin.logic.student.version.StudentProfileVersionEnt;
+import ru.ai.sin.logic.student.version.StudentProfileVersionStatus;
 import ru.ai.sin.logic.user.UserEnt;
 import ru.ai.sin.models.enums.AccountStatus;
 
@@ -291,14 +293,23 @@ public final class StudentSpecifications {
         return cb.exists(skills);
     }
 
-    private static Predicate approvedAccount(Root<StudentEnt> root, CriteriaQuery<?> query, CriteriaBuilder cb) {
+    static Predicate approvedAccount(Root<StudentEnt> root, CriteriaQuery<?> query, CriteriaBuilder cb) {
+        Subquery<Integer> published = query.subquery(Integer.class);
+        Root<StudentProfileVersionEnt> version = published.from(StudentProfileVersionEnt.class);
+        published.select(cb.literal(1));
+        published.where(
+                cb.equal(version.get("studentId"), root.get("id")),
+                cb.equal(version.get("status"), StudentProfileVersionStatus.APPROVED));
+
         Subquery<Integer> approved = query.subquery(Integer.class);
         Root<UserEnt> user = approved.from(UserEnt.class);
         approved.select(cb.literal(1));
         approved.where(
                 cb.equal(user.get("student"), root),
-                cb.equal(user.get("accountStatus"), AccountStatus.APPROVED),
-                cb.isTrue(user.get("emailVerified")));
+                cb.isTrue(user.get("emailVerified")),
+                cb.or(
+                        cb.equal(user.get("accountStatus"), AccountStatus.APPROVED),
+                        cb.exists(published)));
         return cb.exists(approved);
     }
 

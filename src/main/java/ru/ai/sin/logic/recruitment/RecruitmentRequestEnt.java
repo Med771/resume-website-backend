@@ -16,11 +16,15 @@ import ru.ai.sin.models.embeddables.TimeStamped;
 import ru.ai.sin.models.enums.CooperationFormat;
 import ru.ai.sin.models.enums.RecruitmentEngagement;
 import ru.ai.sin.models.enums.RecruitmentPaperwork;
+import ru.ai.sin.models.enums.RecruitmentPayPeriod;
+import ru.ai.sin.models.enums.RecruitmentSalaryTax;
 import ru.ai.sin.models.enums.RecruitmentRequestStatus;
 import ru.ai.sin.models.enums.RecruitmentWeeklyLoad;
 import ru.ai.sin.models.enums.convertor.CooperationFormatConverter;
 import ru.ai.sin.models.enums.convertor.RecruitmentEngagementConverter;
 import ru.ai.sin.models.enums.convertor.RecruitmentPaperworkConverter;
+import ru.ai.sin.models.enums.convertor.RecruitmentPayPeriodConverter;
+import ru.ai.sin.models.enums.convertor.RecruitmentSalaryTaxConverter;
 import ru.ai.sin.models.enums.convertor.RecruitmentRequestStatusConverter;
 import ru.ai.sin.models.enums.convertor.RecruitmentWeeklyLoadConverter;
 
@@ -76,10 +80,21 @@ public class RecruitmentRequestEnt {
     @Column(name = "published_to")
     private LocalDateTime publishedTo;
 
+    @Column(name = "city_does_not_matter", nullable = false)
+    private boolean cityDoesNotMatter = false;
+
     @Column(nullable = false)
     private boolean paid = false;
 
     private Integer salary;
+
+    @Convert(converter = RecruitmentPayPeriodConverter.class)
+    @Column(name = "pay_period", length = 32)
+    private RecruitmentPayPeriod payPeriod;
+
+    @Convert(converter = RecruitmentSalaryTaxConverter.class)
+    @Column(name = "salary_tax", length = 32)
+    private RecruitmentSalaryTax salaryTax;
 
     @Convert(converter = RecruitmentPaperworkConverter.class)
     @Column(length = 32)
